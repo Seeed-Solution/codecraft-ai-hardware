@@ -60,10 +60,10 @@ SAMD51 terminal with LCD, buttons, sensors, microSD and separate Wi-Fi/BLE scan 
 
 Use the standalone native sketches and their explicit physical test procedures.
 
-## [Wio Tracker L2](wio-tracker-l2/AGENTS.md)
+## [Wio Tracker L2_Pro](wio-tracker-l2/AGENTS.md)
 
-Wio Tracker L2 is a board for custom LoRa trackers with a screen, GNSS, microSD
-storage and an external battery connector. Use it to build a portable off-grid
+Wio Tracker L2_Pro is an enclosed LoRa tracker with a screen, GNSS, microSD
+storage and a built-in 3000 mAh Li-ion battery. Use it to build a portable off-grid
 messaging or mapping device, or to prototype an ESP32-S3 Wi-Fi application.
 
 Use the native Wi-Fi scan when developing an ESP-IDF application. For local
