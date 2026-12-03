@@ -1,5 +1,7 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "respeaker-lite",
   "example_dependencies": {
     "audio_meter": [
@@ -42,6 +44,8 @@
     "wifi_scan"
   ],
   "firmware": {
+    "config_transport": "usb-serial-jtag",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],

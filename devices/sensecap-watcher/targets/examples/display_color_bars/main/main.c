@@ -5,6 +5,7 @@
  * Fills the round panel with vertical color bands, one row of pixels at a
  * time, then fades the backlight in and out. No LVGL: straight esp_lcd.
  */
+#include "codecraft_config.h"
 #include <string.h>
 
 #include "bsp_display.h"
@@ -21,6 +22,7 @@ static const uint16_t BANDS[] = {0xF800, 0x07E0, 0x001F, 0xFFE0, 0xF81F, 0x07FF,
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     esp_lcd_panel_handle_t panel;
     ESP_ERROR_CHECK(bsp_display_init(&panel, NULL));
 

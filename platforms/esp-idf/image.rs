@@ -1,7 +1,7 @@
 //! ESP-IDF image codecs stay in the activated SDK; orchestration/receipts are Rust.
 //! Format source: esptool 5 bin_image.py/cmds.py and SDK gen_esp32part.py.
 use crate::util::*;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::{
     io::Write,
@@ -225,6 +225,24 @@ pub fn layout(root: &Path, t: &J, device: &J, ex: &str, variant: Option<&str>) -
             segment["role"] = json!("app");
         }
     }
+    let app = segments
+        .iter()
+        .find(|seg| seg["role"] == "app")
+        .context("Missing app image")?;
+    let embedded =
+        super::config_schema::from_image(&std::fs::read(safe(root, s(&app["path"])?)?)?)?
+            .context("Application configuration component missing from compiled image")?;
+    let schema = read(
+        &safe(root, s(&t["path"])?)?
+            .join("examples")
+            .join(ex)
+            .join("app-config.json"),
+    )?;
+    ensure!(
+        embedded["app_config_sha256"] == identity(&schema)
+            && embedded["flash_baud_rate"] == t["firmware"]["flash_baud_rate"],
+        "Compiled application configuration differs from source"
+    );
     let mut metadata = vec![];
     for name in [
         "flasher_args.json",
@@ -341,9 +359,21 @@ pub fn merge(root: &Path, layout: &J, stage: &Path) -> Result<J> {
             ensure!(current[k] == r[k], "Firmware input changed");
         }
     }
-    sdk(
+    let mut output = sdk(
         &json!({"operation":"merge","chip":layout["chip"],"root":root,"layout":layout,"output":stage.join("firmware.bin")}),
-    )
+    )?;
+    let app = arr(&layout["segments"])?
+        .iter()
+        .find(|seg| seg["role"] == "app")
+        .context("Missing app image")?;
+    let metadata =
+        super::config_schema::from_image(&std::fs::read(safe(root, s(&app["path"])?)?)?)?
+            .context("Application configuration missing from release")?;
+    output
+        .as_object_mut()
+        .context("Invalid merge result")?
+        .extend(obj(&metadata)?.clone());
+    Ok(output)
 }
 pub fn verify(bundle: &Path, manifest: &J) -> Result<J> {
     let d = &manifest["layout"];
@@ -392,6 +422,10 @@ pub fn verify(bundle: &Path, manifest: &J) -> Result<J> {
         );
         if r["role"] != "bootloader" {
             ensure!(r["sha256"] == segment["sha256"], "Input hash mismatch");
+        }
+        if r["role"] == "app" {
+            let embedded = super::config_schema::from_image(&bytes[start..end])?;
+            super::config_schema::verify_metadata(embedded.as_ref(), manifest)?;
         }
         cursor = end;
     }

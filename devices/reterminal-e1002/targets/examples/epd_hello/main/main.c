@@ -1,6 +1,7 @@
 /* epd_hello: six vertical color bars, one full refresh (~30 s).
  * The panel sleeps afterwards; the image stays.
  * Framebuffer: 4 bpp, left pixel in the high nibble. */
+#include "codecraft_config.h"
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -14,6 +15,7 @@ static const char *TAG = "epd_hello";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_led_init());
     ESP_ERROR_CHECK(bsp_led_set(true));
 

@@ -5,7 +5,7 @@ set(CODECRAFT_BSP_SOURCES
     "src/bsp_epd.c"
     "src/bsp_led.c"
 )
-set(CODECRAFT_BSP_REQUIRES
+set(CODECRAFT_BSP_REQUIRES codecraft_config
     esp_driver_gpio
     esp_driver_spi
     esp_timer

@@ -59,3 +59,7 @@ path = "../../tests/tools/cli/skill_reference.rs"
 [[test]]
 name = "onboarding"
 path = "../../tests/tools/cli/onboarding.rs"
+
+[[test]]
+name = "configuration"
+path = "../../tests/tools/cli/configuration.rs"

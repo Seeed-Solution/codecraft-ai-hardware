@@ -10,6 +10,7 @@
  * first (the vendor BSP inits them in the same order).
  */
 
+#include "codecraft_config.h"
 #include "bsp_display.h"
 #include "bsp_touch.h"
 
@@ -21,6 +22,7 @@ static const char *TAG = "touch_read";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_display_init(NULL, NULL));
 
     esp_lcd_touch_handle_t touch = NULL;

@@ -6,6 +6,7 @@
  * then fades the volume down and back up.
  */
 
+#include "codecraft_config.h"
 #include "bsp_audio.h"
 
 #include <math.h>
@@ -22,6 +23,7 @@ static const char *TAG = "audio_tone";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_audio_init());
     esp_codec_dev_handle_t spk = bsp_audio_get_speaker();
     ESP_ERROR_CHECK(bsp_audio_set_volume(60));

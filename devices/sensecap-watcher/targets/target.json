@@ -1,5 +1,7 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "sensecap-watcher",
   "example_dependencies": {
     "audio_tone": [
@@ -108,6 +110,8 @@
     "touch_read"
   ],
   "firmware": {
+    "config_transport": "uart-console",
+    "flash_baud_rate": 3000000,
     "formats": [
       "bin"
     ],

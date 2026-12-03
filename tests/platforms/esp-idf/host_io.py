@@ -25,6 +25,9 @@ def run_cases(board, suite, cases, original=None, variant=None):
         flags += ['-DCODECRAFT_DISPLAY_GX='+('0' if variant=='dx' else '1')]
     if suite=='display' and board=='xiao-s3-147':
         extra=[str(target/'examples/display_hello/main/main.c')]
+    if extra:
+        flags += ['-I'+str(ROOT/'platforms/esp-idf/components/codecraft_config/include')]
+        extra.append(str(TESTS/'fixtures/config_start_stub.c'))
     outputs=[]
     with tempfile.TemporaryDirectory(prefix='codecraft-io-contract-') as folder:
         executable=str(Path(folder)/'io-test')

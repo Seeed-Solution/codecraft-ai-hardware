@@ -5,7 +5,7 @@ set(CODECRAFT_BSP_SOURCES
     "src/bsp_display.c"
     "src/bsp_io_expander.c"
 )
-set(CODECRAFT_BSP_REQUIRES
+set(CODECRAFT_BSP_REQUIRES codecraft_config
     esp_driver_i2c
     esp_driver_ledc
     esp_lcd

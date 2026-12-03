@@ -1,4 +1,5 @@
 pub mod composition;
+pub mod config_schema;
 #[path = "image.rs"]
 pub mod image;
 // ESP-IDF command selection and identity. No SDK is needed until probe/build.

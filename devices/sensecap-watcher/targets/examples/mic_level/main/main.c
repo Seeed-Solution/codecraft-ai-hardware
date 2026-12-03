@@ -6,6 +6,7 @@
  * ES7243 ADC and logs the RMS level, with a simple bar graph.
  */
 
+#include "codecraft_config.h"
 #include "bsp_audio.h"
 
 #include <math.h>
@@ -23,6 +24,7 @@ static const char *TAG = "mic_level";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_audio_init());
     esp_codec_dev_handle_t mic = bsp_audio_get_mic();
 

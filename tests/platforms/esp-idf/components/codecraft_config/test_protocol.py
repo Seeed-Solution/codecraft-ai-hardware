@@ -1,0 +1,49 @@
+"""Run the firmware's configuration state machine against the real cJSON implementation."""
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+SRC = HERE.parents[4] / "platforms/esp-idf/components/codecraft_config/src"
+
+
+def test_configuration_protocol(tmp_path):
+    source = os.environ.get("CODECRAFT_CJSON_ROOT")
+    if source:
+        flags = ["-I" + source, str(Path(source) / "cJSON.c")]
+    else:
+        flags = shlex.split(subprocess.check_output(
+            ["pkg-config", "--cflags", "--libs", "libcjson"], text=True))
+    exe = tmp_path / "configuration-cases"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I" + str(SRC),
+                    str(HERE / "protocol_cases.c"), str(SRC / "protocol.c"), *flags,
+                    "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
+def test_standalone_cmake_declaration_preflight(tmp_path):
+    import json
+
+    script = tmp_path / "validate.cmake"
+    script.write_text(f'include("{SRC.parent / "check_schema.cmake"}")\n'
+                      'file(READ "${SCHEMA_FILE}" declaration)\n'
+                      f'cc_config_validate_schema("${{declaration}}" "${{SCHEMA_FILE}}" "{sys.executable}")\n')
+    schema = tmp_path / "app-config.json"
+    field = {"key": "interval", "type": "integer", "name": "Interval", "default": 30}
+    for fields, valid in [([], True), ([field], True), ([field, field], False),
+                          ([dict(field, secret=True)], False),
+                          ([dict(field, default=9007199254740992)], False),
+                          ([dict(field, default="30")], False)]:
+        schema.write_text(json.dumps({"app_id": "demo", "schema_version": 1, "precheck_fields": fields}))
+        result = subprocess.run(["cmake", "-DSCHEMA_FILE=" + str(schema), "-P", str(script)],
+                                capture_output=True, text=True)
+        assert (result.returncode == 0) == valid, result.stderr
+    for raw in [
+        '{"key":"x","name":"X","type":"string","secret":true,"secret":false,"default":"invalid"}',
+        json.dumps({"key":"x","name":"X","type":"string","default":"a" + chr(0) + "b"}),
+    ]:
+        schema.write_text('{"app_id":"demo","schema_version":1,"precheck_fields":[' + raw + ']}')
+        result = subprocess.run(["cmake","-DSCHEMA_FILE=" + str(schema),"-P",str(script)], capture_output=True)
+        assert result.returncode != 0

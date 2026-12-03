@@ -5,6 +5,7 @@
  * Reports the battery every second: presence (expander BAT_DET) and terminal
  * voltage (ADC1 channel 2 through the gated 62k/20k divider).
  */
+#include "codecraft_config.h"
 #include <inttypes.h>
 
 #include "bsp_battery.h"
@@ -16,6 +17,7 @@ static const char *TAG = "battery_status";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_battery_init());
     for (;;) {
         uint16_t mv;

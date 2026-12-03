@@ -2,6 +2,7 @@
  * battery, SHT4x — plus a startup beep and a live mic level meter. Use it
  * as a smoke test after assembly or as a starting point for a device
  * status page. */
+#include "codecraft_config.h"
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -74,6 +75,7 @@ static void mic_level(void)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_battery_init());
     ESP_ERROR_CHECK(bsp_buzzer_init());
     ESP_ERROR_CHECK(bsp_mic_init(16000));

@@ -8,6 +8,7 @@
  * running.
  */
 
+#include "codecraft_config.h"
 #include "bsp_sdcard.h"
 
 #include <stdio.h>
@@ -21,6 +22,7 @@ static const char *TAG = "sdcard_test";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     bool inserted = false;
     ESP_ERROR_CHECK(bsp_sdcard_is_inserted(&inserted));
     if (!inserted) {

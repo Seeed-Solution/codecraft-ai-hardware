@@ -122,6 +122,7 @@ pub fn validate(root: &Path, t: &J) -> Result<()> {
     for ex in strings(&t["examples"])? {
         let selected = describe(root, t, &ex)?;
         let folder = base.join("examples").join(&ex);
+        super::config_schema::validate(&read(&folder.join("app-config.json"))?)?;
         let cmake = fs::read_to_string(folder.join("CMakeLists.txt"))?;
         ensure!(
             cmake.contains("idf_build_set_property(MINIMAL_BUILD ON)"),

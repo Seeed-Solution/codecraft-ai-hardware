@@ -1,5 +1,7 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "reterminal-e1001",
   "example_dependencies": {
     "board_health": [
@@ -73,6 +75,8 @@
     "sht4x_battery"
   ],
   "firmware": {
+    "config_transport": "uart-console",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],

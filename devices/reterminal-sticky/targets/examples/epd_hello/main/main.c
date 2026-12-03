@@ -1,6 +1,7 @@
 /* epd_hello: draw a test pattern on the SSD1677 (portrait 480x800), then
  * invert it with a fast refresh two seconds later. Demonstrates
  * bsp_epd_update with full and fast refreshes. */
+#include "codecraft_config.h"
 #include <string.h>
 
 #include "bsp_epd.h"
@@ -28,6 +29,7 @@ static void draw_pattern(uint8_t *frame, bool inverted)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     static uint8_t frame[BSP_EPD_FRAME_BYTES];
     static uint8_t prev[BSP_EPD_FRAME_BYTES];
 

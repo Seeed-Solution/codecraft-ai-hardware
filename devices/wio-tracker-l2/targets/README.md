@@ -16,3 +16,8 @@ Serial/JTAG and releases the station. Zero is a valid result. It uses the defaul
 ESP-IDF partition layout. Flashing this standalone application replaces the
 installed application and may overwrite existing firmware data. For operations
 on an L2 running Meshtastic, use the [device guide](../reference/meshtastic.md).
+
+The `config_demo` example runs periodic Wi-Fi scans. Use the application
+protocol to change `report_interval_s` and verify it after a restart. The
+demonstration stores synthetic string, secret and integer fields in NVS.
+See the [configuration contract](../../../docs/development/esp-application-configuration.md).

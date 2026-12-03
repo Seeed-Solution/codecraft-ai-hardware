@@ -1,5 +1,7 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "xiao-s3-147",
   "example_dependencies": {
     "button_hello": [
@@ -40,6 +42,8 @@
     "mic_level"
   ],
   "firmware": {
+    "config_transport": "usb-serial-jtag",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],

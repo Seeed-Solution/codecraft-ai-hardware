@@ -1,6 +1,7 @@
 /* audio_meter: read the XMOS mic, log RMS level, mirror it on the WS2812.
  * Demonstrates bsp_audio capture + bsp_led. Requires the XMOS 16 kHz I2S
  * firmware v1.0.9 (see the board README). */
+#include "codecraft_config.h"
 #include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,6 +16,7 @@ static int32_t s_buf[FRAMES * 2];
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_led_init());
     esp_err_t err = bsp_audio_init();
     if (err != ESP_OK) {

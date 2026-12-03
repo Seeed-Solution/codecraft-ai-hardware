@@ -51,6 +51,8 @@ def run_example_cases(board, example, cases, original=None):
         run = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', *flags,
                               '-I'+str(TESTS/'stubs/peripheral'),
                               '-I'+str(TESTS/'fixtures'),
+                              '-I'+str(ROOT/'platforms/esp-idf/components/codecraft_config/include'),
+                              str(TESTS/'fixtures/config_start_stub.c'),
                               '-I'+str(target/'bsp/include'), str(source),
                               str(tests/'examples'/(example+'.c')),
                               '-o', executable], capture_output=True, text=True)

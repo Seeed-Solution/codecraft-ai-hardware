@@ -1,13 +1,24 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "wio-tracker-l2",
   "example_dependencies": {
+    "config_demo": [
+      "devices/wio-tracker-l2/targets/examples/config_demo/dependencies.lock",
+      "devices/wio-tracker-l2/targets/examples/config_demo/main/idf_component.yml"
+    ],
     "wifi_scan": [
       "devices/wio-tracker-l2/targets/examples/wifi_scan/dependencies.lock",
       "devices/wio-tracker-l2/targets/examples/wifi_scan/main/idf_component.yml"
     ]
   },
   "example_inputs": {
+    "config_demo": [
+      "devices/wio-tracker-l2/targets/examples/config_demo",
+      "devices/wio-tracker-l2/targets/bsp/include/bsp_wifi.h",
+      "devices/wio-tracker-l2/targets/bsp/src/bsp_wifi.c"
+    ],
     "wifi_scan": [
       "devices/wio-tracker-l2/targets/examples/wifi_scan",
       "devices/wio-tracker-l2/targets/bsp/include/bsp_wifi.h",
@@ -15,9 +26,12 @@
     ]
   },
   "examples": [
-    "wifi_scan"
+    "wifi_scan",
+    "config_demo"
   ],
   "firmware": {
+    "config_transport": "usb-serial-jtag",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],
@@ -36,6 +50,9 @@
     {
       "configuration": {},
       "example_implementation": {
+        "config_demo": [
+          "devices/wio-tracker-l2/targets/bsp/include/bsp_wifi.h"
+        ],
         "wifi_scan": [
           "devices/wio-tracker-l2/targets/bsp/include/bsp_wifi.h"
         ]

@@ -1,5 +1,6 @@
 /* display_hello: fill the 172x320 panel with red/green/blue bands.
  * Demonstrates bsp_display_init + esp_lcd_panel_draw_bitmap. */
+#include "codecraft_config.h"
 #include <string.h>
 
 #include "bsp_display.h"
@@ -11,6 +12,7 @@ static const char *TAG = "display_hello";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     esp_lcd_panel_handle_t panel;
     ESP_ERROR_CHECK(bsp_display_init(&panel));
 

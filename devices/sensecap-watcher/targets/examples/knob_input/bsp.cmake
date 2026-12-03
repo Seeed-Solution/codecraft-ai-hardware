@@ -5,7 +5,7 @@ set(CODECRAFT_BSP_SOURCES
     "src/bsp_io_expander.c"
     "src/bsp_knob.c"
 )
-set(CODECRAFT_BSP_REQUIRES
+set(CODECRAFT_BSP_REQUIRES codecraft_config
     esp_driver_i2c
     esp_driver_pcnt
     freertos

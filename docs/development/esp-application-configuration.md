@@ -1,0 +1,101 @@
+# ESP-IDF application configuration
+
+Every maintained ESP-IDF example serves the same bidirectional application
+console after startup. Each application owns one `app-config.json` beside its
+CMakeLists.txt. The Target dependency graph carries the shared
+`platforms/esp-idf/components/codecraft_config` component into independent
+exports. Call `codecraft_config_start()` at the start of `app_main` and read
+the application's committed settings with `codecraft_config_get_integer()`
+and `codecraft_config_get_string()`. The L2 `config_demo` reads its scan
+interval and optional configured SSID filter at runtime. Its synthetic provisioning fields do not connect to a
+Wi-Fi network or call an external API.
+
+## Application declaration
+
+```json
+{
+  "app_id": "wio-tracker-l2.config_demo",
+  "schema_version": 1,
+  "precheck_fields": [
+    {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":true},
+    {"key":"api_token","name":"API token","type":"string","secret":true},
+    {"key":"report_interval_s","name":"Scan interval (seconds)","type":"integer","default":60}
+  ]
+}
+```
+
+An empty field list is valid. Field names are display labels. Keys are unique,
+start with an ASCII letter and contain only letters, digits and underscores.
+Signed integer values must fit the JavaScript safe-integer range. A secret
+field cannot declare a default. Publish field definitions only. Keep real user
+values, serial captures and credentials outside version control.
+
+The build embeds the declaration and serial settings into the application
+image. Firmware planning compares the embedded declaration with the source.
+The released manifest derives `post_flash_config`, `precheck_fields`,
+`flash_baud_rate` and `app_config_sha256` from the compiled bytes. Offline
+verification checks these fields against the declared application segment.
+The schema digest is SHA-256 over UTF-8 compact JSON with sorted object keys;
+array order is preserved. The separate image digest covers the entire BIN.
+
+## Serial contract
+
+Send one UTF-8 JSON object per LF-terminated line, at most 8192 bytes before
+the newline. Each request contains a nonempty string `id` of at most 96 bytes
+and an `op`. A response echoes the ID and includes `ok`. Hosts discard startup
+logs and lines with other IDs. A malformed frame without a usable request ID
+can be dropped. On a valid request, inspect the result before retrying.
+
+| Operation | Request and result |
+| --- | --- |
+| `config.info` | Returns `protocol = serial-json-v2`, `app_id`, `schema_version`, and a new `boot_id` per startup. Check identity before sending configuration. |
+| `config.set` | Send a `values` object. Merge only the named fields, reject the entire update for unknown keys, invalid types, or missing required values. A successful NVS commit returns `saved = true` and the current `config_revision`. Resending identical values is idempotent. |
+| `config.get` | Returns `values` for nonsecret fields, `secrets_set` booleans for secret fields and `config_revision`. The application's local accessor can read its own secrets. |
+| Errors | `ok = false` with `error` such as `invalid_fields`, `save_failed`, `storage_unavailable` or `unknown_operation`. |
+
+The NVS namespace is derived from the stable application ID. A single blob
+binds the full application ID, schema version, revision and typed values.
+Partial validation failures preserve the previous revision. On storage
+corruption, identity mismatch or a different schema version, the service
+keeps the identity handshake available and rejects reads/writes. An application
+schema change needs an explicit migration or reprovisioning decision.
+A normal reboot retains NVS. Full-image writes can overwrite it. Preserving
+settings across an upgrade requires a compatible layout and unchanged NVS
+sectors. This protocol does not itself authenticate a physically connected host
+or encrypt Flash.
+
+## Board bindings and acceptance
+
+| ESP-IDF Target | Application transport | Build variants |
+| --- | --- | --- |
+| wio-tracker-l2 | Native USB Serial/JTAG | Default |
+| xiao-s3-147 | Native USB Serial/JTAG | Default |
+| respeaker-lite | Native USB Serial/JTAG | Default |
+| reterminal-sticky | UART console via the USB connector | Default |
+| reterminal-e1001 | UART console via the USB connector | Default |
+| reterminal-e1002 | UART console via the USB connector | Default |
+| sensecap-indicator | UART console via the USB connector | DX and GX |
+| sensecap-watcher | ESP interface on the bottom USB-C connector | Default |
+
+The Target firmware profile explicitly selects `config_transport`. On reSpeaker Lite the USB driver receives commands while the existing primary UART console remains available. The application UART uses the console rate selected by ESP-IDF. Native USB
+declares a nominal 115200 baud. The programming rate is a separate Target
+firmware setting. Verify new board bindings against the Device knowledge and
+actual wired interface. The XIAO and reSpeaker bindings use the documented
+native USB console. For E1001 and E1002 the vendor schematics connect the
+USB-to-UART bridge to the ESP. The Watcher exposes two serial interfaces;
+choose the ESP endpoint on the bottom connector.
+
+- [E1001 schematic](https://files.seeedstudio.com/wiki/reterminal_e10xx/res/202004307_reTerminal_E1001_V1.0_SCH_250805.pdf)
+- [E1002 schematic](https://files.seeedstudio.com/wiki/reterminal_e10xx/res/202004321_reTerminal_E1002_V1.0_SCH_250805.pdf)
+- [Watcher development interfaces](https://wiki.seeedstudio.com/build_watcher_development_environment/)
+
+Run the static gate, native example/variant validation with clean exports,
+and firmware plan/merge/verify. The native host protocol tests require
+`pkg-config` and `libcjson-dev` on Debian, or set `CODECRAFT_CJSON_ROOT` to
+the full path containing the locked component's `cJSON.c` and `cJSON.h`.
+Keep build and physical results separate. Each board needs a source-bound
+record of the actual revision, serial interface, app identity, reboot,
+readback, secret redaction, and continued example behavior. Zero-field
+examples must answer info/get, accept the empty update, and reject other keys.
+Use a configurable acceptance application for persistence tests and record
+the installed firmware identity. Hardware coverage requires those observations.
