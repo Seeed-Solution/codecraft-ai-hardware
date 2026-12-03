@@ -2,7 +2,7 @@
 name: codecraft-capabilities-ota
 description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your CodeCraft Access ID and Access Key, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   api-version: "v1"
 ---
 
@@ -28,7 +28,39 @@ Community OTA check/download/report always uses Device auth. There is no anonymo
 
 If the user names the test Fleet host, set `CODECRAFT_API_ORIGIN` to that host for owner commands, and set the firmware origin to `https://test-api-gateway.seeed.cc`. Do not mix production and test, and do not invent other hosts. `devices provision` prints `device_origin`; copy that value into firmware.
 
-Inputs the user must provide: the device MAC (12 hex characters, no separators) and a private output path for the credentials file. When not using the production host, also set the Fleet origin for that environment. `product_type` defaults to `dev-board`; pass `--product-type` only when the user names a different enabled code.
+Do not ask the user for a MAC, EUI or serial number. The user does not know it. Ask them to plug the target board into this computer with a USB data cable, then read the MAC yourself and pass it to `devices provision`. The only other input is a private output path for the credentials file. When not using the production host, also set the Fleet origin for that environment. `product_type` defaults to `dev-board`; pass `--product-type` only when the user names a different enabled code.
+
+### Read the MAC from the board
+
+1. Tell the user to connect the board to this computer with a data cable (not a charge-only cable) and reply when it is plugged in. If you can, list serial ports before they plug it in.
+2. After they confirm, list the ports again. On Linux use `/dev/ttyUSB*` and `/dev/ttyACM*`. On macOS use `/dev/cu.usbserial*`, `/dev/cu.usbmodem*`, `/dev/cu.wchusbserial*` and `/dev/cu.SLAB_USBtoUART*`. On Windows list `COM` ports with `Get-CimInstance Win32_SerialPort`. Run this on the OS that owns the USB device; WSL does not see a port that is attached only to Windows.
+
+   ```sh
+   python3 -c 'import glob; print("\n".join(sorted({p for pat in ("/dev/ttyUSB*","/dev/ttyACM*","/dev/cu.usbserial*","/dev/cu.usbmodem*","/dev/cu.wchusbserial*","/dev/cu.SLAB_USBtoUART*") for p in glob.glob(pat)})))'
+   ```
+
+3. Also list network interfaces before and after the plug-in. Use the serial port or interface that appeared. If several new ports appeared, ask which cable they just connected. Do not pick an unrelated port, and do not ask them to read a MAC off a label. A USB-UART adapter serial number is not a MAC.
+4. Read the address from the device that just appeared. Normalize `aa:bb:cc:dd:ee:ff` or `AA-BB-CC-DD-EE-FF` to 12 lowercase hex characters. Do not invent a MAC, and do not continue to `devices provision` without one.
+
+   **Espressif.** On a new serial port, read the factory MAC. This does not erase or flash the chip. `python3 -m esptool` is the esptool module (an active ESP-IDF environment already provides it). If it is missing, install it with `python3 -m pip install --user esptool` and run the read again.
+
+   ```sh
+   python3 -m esptool --port PORT read-mac
+   ```
+
+   If that command is rejected as unknown, run `python3 -m esptool --port PORT read_mac`. Take the `MAC:` line. If the port does not respond, ask them to replug and, on ESP32-S3 or ESP32-S31, hold BOOT while plugging in, then read again. If esptool still cannot sync, the board is not Espressif; use the non-Espressif path below. Do not keep retrying esptool on it.
+
+   **Not Espressif.** Do not use esptool.
+
+   - If a network interface appeared with the plug-in (USB Ethernet, RNDIS or CDC-ECM), that interface address is the device MAC. Ignore `lo` and any interface that was already there, plus `docker*`, `veth*`, `br-*` and `virbr*`.
+   - If nothing new appeared and this computer is the Linux board itself, read that board's own interface. Prefer `wlan0`, then `eth0`, then the first remaining physical interface.
+   - Linux: `/sys/class/net/<iface>/address`. macOS: the `ether` line of `ifconfig <iface>`. Windows: `(Get-NetAdapter -Name '<iface>').MacAddress`.
+
+   ```sh
+   python3 -c 'import pathlib; root=pathlib.Path("/sys/class/net"); skip=("lo",); print("\n".join(sorted(p.name+" "+(p/"address").read_text().strip() for p in root.iterdir() if p.name not in skip and not p.name.startswith(("docker","veth","br-","virbr")))))'
+   ```
+
+   If there is only a non-Espressif serial port and no network interface, ask the user to connect the board so its network interface is visible here, or to run this agent on the board, then read the address the same way. Still do not ask them to type a MAC.
 
 Owner calls use the same Access ID and Access Key already used for CodeCraft Hub. Write each value into its own private file and export the paths. Do not print the values, and do not ask the user to copy a browser cookie.
 
@@ -44,7 +76,7 @@ export CODECRAFT_ACCESS_KEY_FILE=$HOME/.config/codecraft/access-key
 
 ```sh
 python3 scripts/ota.py devices provision \
-  --mac DEVICE_MAC \
+  --mac MAC_READ_FROM_THE_BOARD \
   --out /absolute/private/path/device-credentials.json
 ```
 

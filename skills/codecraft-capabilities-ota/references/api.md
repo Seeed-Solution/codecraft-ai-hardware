@@ -22,12 +22,12 @@ Community devices need an EUI and DeviceKey before they can call OTA. The owner 
 Helper commands (preferred over raw HTTP when burning credentials on a workstation):
 
 ```sh
-python3 scripts/ota.py devices provision --mac MAC --out PRIVATE.json
+python3 scripts/ota.py devices provision --mac MAC_READ_FROM_THE_BOARD --out PRIVATE.json
 python3 scripts/ota.py devices list
 python3 scripts/ota.py devices pairing-code
 ```
 
-`devices provision` writes the private JSON once (`eui`, `device_key`, `mac`, `product_type`, `binding_id`, `api_origin`) and prints a summary without the DeviceKey. `api_origin` and stdout `device_origin` are the device gateway, not the Fleet host. Same account + same MAC while still `bound` reuses the EUI and rotates the DeviceKey. A MAC bound to another account returns HTTP 409. Rollout allow/deny lists may only reference EUIs bound to the same owner account.
+`devices provision` writes the private JSON once (`eui`, `device_key`, `mac`, `product_type`, `binding_id`, `api_origin`) and prints a summary without the DeviceKey. Read `MAC_READ_FROM_THE_BOARD` from the USB-connected board as described in [SKILL.md](../SKILL.md); do not ask the user to supply it. `api_origin` and stdout `device_origin` are the device gateway, not the Fleet host. Same account + same MAC while still `bound` reuses the EUI and rotates the DeviceKey. A MAC bound to another account returns HTTP 409. Rollout allow/deny lists may only reference EUIs bound to the same owner account.
 
 ## Products
 

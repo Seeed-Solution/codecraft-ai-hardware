@@ -10,15 +10,15 @@ Device check, download and report use the API gateway, not the Fleet host used b
 
 Put that gateway in firmware `CODECRAFT_API_ORIGIN`. `devices provision` prints it as `device_origin`.
 
-Obtain EUI/DeviceKey with the owner's account on a workstation (end users do not sign in). The workstation helper uses the Fleet origin (see [SKILL.md](../SKILL.md)). From this skill's root directory, set `CODECRAFT_API_ORIGIN` when it is not the production Fleet host, then run:
+Obtain EUI/DeviceKey with the owner's account on a workstation (end users do not sign in). The workstation helper uses the Fleet origin (see [SKILL.md](../SKILL.md)). Do not ask the user for the MAC. Ask them to plug the board into the computer and read the address as in [SKILL.md](../SKILL.md): `python3 -m esptool --port PORT read-mac` for Espressif, or the network interface that appeared for any other board. Use those 12 lowercase hex characters. From this skill's root directory, set `CODECRAFT_API_ORIGIN` when it is not the production Fleet host, then run:
 
 ```sh
 python3 scripts/ota.py devices provision \
-  --mac DEVICE_MAC \
+  --mac MAC_READ_FROM_THE_BOARD \
   --out /absolute/private/path/device-credentials.json
 ```
 
-`DEVICE_MAC` is 12 hexadecimal characters with no separators. Product type defaults to `dev-board`. The command authenticates with the Access Key files from [SKILL.md](../SKILL.md), creates a pairing code, claims once, and writes `eui` and `device_key` only to the private `--out` file; stdout never prints the DeviceKey. Put those values into device configuration (compile-time `config.h` for the examples, or protected storage). Do not invent credentials, reuse another device's key from a different environment, or put the key in URLs, logs or prompts. Public contract details are in the [owner API](api.md#device-credentials).
+The MAC is 12 hexadecimal characters with no separators. Product type defaults to `dev-board`. The command authenticates with the Access Key files from [SKILL.md](../SKILL.md), creates a pairing code, claims once, and writes `eui` and `device_key` only to the private `--out` file; stdout never prints the DeviceKey. Put those values into device configuration (compile-time `config.h` for the examples, or protected storage). Do not invent credentials, reuse another device's key from a different environment, or put the key in URLs, logs or prompts. Public contract details are in the [owner API](api.md#device-credentials).
 
 Every OTA request then sends:
 
