@@ -6,7 +6,8 @@
       "key": "wifi_ssid",
       "name": "Wi-Fi SSID",
       "type": "string",
-      "required": true
+      "required": true,
+      "max_bytes": 32
     },
     {
       "key": "wifi_password",
@@ -24,7 +25,9 @@
       "key": "report_interval_s",
       "name": "Scan interval (seconds)",
       "type": "integer",
-      "default": 60
+      "default": 60,
+      "minimum": 1,
+      "maximum": 3600
     }
   ]
 }

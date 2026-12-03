@@ -32,15 +32,28 @@ def test_standalone_cmake_declaration_preflight(tmp_path):
                       f'cc_config_validate_schema("${{declaration}}" "${{SCHEMA_FILE}}" "{sys.executable}")\n')
     schema = tmp_path / "app-config.json"
     field = {"key": "interval", "type": "integer", "name": "Interval", "default": 30}
+    string = {"key": "ssid", "name": "SSID", "type": "string"}
+    record = {"app_id": "demo", "schema_version": 1, "revision": 1, "values": {"ssid": ""}}
+    remaining = 8192 - 1 - len(json.dumps(record, separators=(",", ":")).encode())
     for fields, valid in [([], True), ([field], True), ([field, field], False),
                           ([dict(field, secret=True)], False),
                           ([dict(field, default=9007199254740992)], False),
-                          ([dict(field, default="30")], False)]:
+                          ([dict(field, default="30")], False),
+                          ([dict(field, minimum=30, maximum=30)], True),
+                          ([dict(field, maximum=29)], False), ([dict(field, minimum=31)], False),
+                          ([dict(field, minimum=20, maximum=10)], False),
+                          ([dict(field, max_bytes=32)], False), ([dict(string, minimum=1)], False),
+                          ([dict(string, max_bytes=4, default="éé")], True),
+                          ([dict(string, max_bytes=3, default="éé")], False),
+                          ([dict(string, default="a" * remaining)], True),
+                          ([dict(string, default="a" * (remaining + 1))], False),
+                          ([dict(string, default='"' * 4500)], False)]:
         schema.write_text(json.dumps({"app_id": "demo", "schema_version": 1, "precheck_fields": fields}))
         result = subprocess.run(["cmake", "-DSCHEMA_FILE=" + str(schema), "-P", str(script)],
                                 capture_output=True, text=True)
         assert (result.returncode == 0) == valid, result.stderr
     for raw in [
+        '{"key":"x","name":"X","type":"integer","minimum":-0}',
         '{"key":"x","name":"X","type":"string","secret":true,"secret":false,"default":"invalid"}',
         json.dumps({"key":"x","name":"X","type":"string","default":"a" + chr(0) + "b"}),
     ]:

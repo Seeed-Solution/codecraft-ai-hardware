@@ -54,3 +54,28 @@ fn authoring_rejects_invalid_fields_before_packaging() {
         assert!(validate(&doc).is_err());
     }
 }
+
+#[test]
+fn declared_bounds_and_default_record_fit_both_wire_and_storage() {
+    let mut doc = schema();
+    let validate_field = |doc: &mut Value, field: Value| {
+        doc["precheck_fields"] = json!([field]);
+        from_image(&image(doc.clone())).is_ok()
+    };
+    let mut field = json!({"key":"n","name":"Interval","type":"integer","minimum":1,"maximum":3600,"default":3600});
+    assert!(validate_field(&mut doc, field.clone()));
+    field["default"] = json!(3601);
+    assert!(!validate_field(&mut doc, field));
+    let mut field =
+        json!({"key":"ssid","name":"SSID","type":"string","max_bytes":4,"default":"éé"});
+    assert!(validate_field(&mut doc, field.clone()));
+    field["max_bytes"] = json!(3);
+    assert!(!validate_field(&mut doc, field));
+    let record =
+        json!({"app_id":doc["app_id"],"schema_version":1,"revision":1,"values":{"ssid":""}});
+    let remaining = 8191 - serde_json::to_vec(&record).unwrap().len();
+    for (size, expected) in [(remaining, true), (remaining + 1, false)] {
+        let field = json!({"key":"ssid","type":"string","name":"SSID","default":"a".repeat(size)});
+        assert_eq!(validate_field(&mut doc, field), expected);
+    }
+}

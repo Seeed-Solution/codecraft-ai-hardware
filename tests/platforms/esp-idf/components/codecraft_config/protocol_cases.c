@@ -32,9 +32,35 @@ static cJSON *request(cc_config_state_t *state, const char *json, bool ok)
     return reply;
 }
 
+static void test_field_bounds(void)
+{
+    cJSON *fields = cc_config_parse("[{\"key\":\"ssid\",\"type\":\"string\",\"max_bytes\":4},"
+        "{\"key\":\"interval\",\"type\":\"integer\",\"minimum\":1,\"maximum\":3600}]");
+    cc_config_state_t state = {.fields=fields,.app_id="demo",.schema_version=1,.save=save};
+    writer = &state;
+    state.values = cc_config_defaults(fields);
+    cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{\"ssid\":\"éé\",\"interval\":1}}",true));
+    cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{\"interval\":3600}}",true));
+    cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{\"ssid\":\"ééa\",\"interval\":2}}",false));
+    cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{\"interval\":3601}}",false));
+    cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{\"interval\":0}}",false));
+    assert(state.revision == 2);
+    assert(cJSON_GetObjectItemCaseSensitive(state.values,"interval")->valuedouble == 3600);
+    cJSON_Delete(state.values);
+    cJSON_Delete(fields);
+}
+
 int main(void)
 {
     assert(!cc_config_parse("[[[[[[[[[0]]]]]]]]]"));
+    assert(!cc_config_parse("\"a\xff\""));
+    assert(!cc_config_parse("\"\xc0\xaf\""));
+    assert(!cc_config_parse("\"\xed\xa0\x80\""));
+    assert(!cc_config_parse("\"\xf4\x90\x80\x80\""));
+    assert(!cc_config_parse("\"\xf0\x9f"));
+    assert(!cc_config_parse("\"a\tb\""));
+    cJSON *unicode = cc_config_parse("\"é中🌍\"");
+    assert(unicode); cJSON_Delete(unicode);
     assert(!cc_config_parse("{\"name\":\"secret\\u0000suffix\"}"));
     cJSON *escaped = cc_config_parse("{\"name\":\"literal \\\\u0000 and [[[[[[[[[\"}");
     assert(escaped); cJSON_Delete(escaped);
@@ -96,5 +122,7 @@ int main(void)
     cJSON_Delete(request(&state,get,true));
     cJSON_Delete(request(&state,"{\"id\":\"1\",\"op\":\"config.set\",\"values\":{}}",true));
     assert(state.revision==0 && commits==3);
-    cJSON_Delete(state.values); cJSON_Delete(fields); cJSON_free(stored);
+    cJSON_Delete(state.values); cJSON_Delete(fields);
+    test_field_bounds();
+    cJSON_free(stored);
 }

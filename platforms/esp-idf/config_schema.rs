@@ -4,6 +4,8 @@ use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::collections::BTreeSet;
 
+const MAX_INTEGER: i64 = 9_007_199_254_740_991;
+const MAX_RECORD_BYTES: usize = 8192;
 const MARKER: &[u8] = b"CODECRAFT_CONFIG_V2\n";
 
 fn only_keys(value: &J, allowed: &[&str]) -> Result<()> {
@@ -14,6 +16,18 @@ fn only_keys(value: &J, allowed: &[&str]) -> Result<()> {
         "Unknown application configuration property"
     );
     Ok(())
+}
+
+fn integer_bound(field: &J, key: &str, kind: &str) -> Result<Option<i64>> {
+    let Some(value) = field.get(key) else {
+        return Ok(None);
+    };
+    let bound = value.as_i64().context("Invalid integer bound")?;
+    ensure!(
+        kind == "integer" && (-MAX_INTEGER..=MAX_INTEGER).contains(&bound),
+        "Invalid {key} bound"
+    );
+    Ok(Some(bound))
 }
 
 pub fn validate(schema: &J) -> Result<()> {
@@ -33,10 +47,21 @@ pub fn validate(schema: &J) -> Result<()> {
     let fields = arr(&schema["precheck_fields"])?;
     ensure!(fields.len() <= 64, "Too many configuration fields");
     let mut keys = BTreeSet::new();
+    let mut defaults = serde_json::Map::new();
     for field in fields {
         only_keys(
             field,
-            &["key", "name", "type", "required", "secret", "default"],
+            &[
+                "key",
+                "name",
+                "type",
+                "required",
+                "secret",
+                "default",
+                "minimum",
+                "maximum",
+                "max_bytes",
+            ],
         )?;
         let key = s(&field["key"])?;
         ensure!(
@@ -61,21 +86,41 @@ pub fn validate(schema: &J) -> Result<()> {
                 "Invalid {flag} flag"
             );
         }
+        let lower = integer_bound(field, "minimum", kind)?.unwrap_or(-MAX_INTEGER);
+        let upper = integer_bound(field, "maximum", kind)?.unwrap_or(MAX_INTEGER);
+        ensure!(lower <= upper, "Inverted integer bounds");
+        let max_bytes = match field.get("max_bytes") {
+            Some(value) => {
+                let length = value.as_u64().context("Invalid max_bytes")?;
+                ensure!(
+                    kind == "string" && (1..=8192).contains(&length),
+                    "Invalid max_bytes"
+                );
+                Some(length as usize)
+            }
+            None => None,
+        };
         if let Some(default) = field.get("default") {
             ensure!(
                 field["secret"] != true
                     && match kind {
                         "integer" => default
                             .as_i64()
-                            .is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991),
-                        _ =>
-                            default.as_str().is_some_and(|v| !v.contains('\0')
-                                && (!v.is_empty() || field["required"] != true)),
+                            .is_some_and(|n| (lower..=upper).contains(&n)),
+                        _ => default.as_str().is_some_and(|v| !v.contains('\0')
+                            && max_bytes.is_none_or(|limit| v.len() <= limit)
+                            && (!v.is_empty() || field["required"] != true)),
                     },
                 "Invalid configuration default"
             );
+            defaults.insert(key.to_owned(), default.clone());
         }
     }
+    let record = json!({"app_id":id,"schema_version":schema["schema_version"],"revision":1,"values":defaults});
+    ensure!(
+        serde_json::to_vec(&record)?.len() < MAX_RECORD_BYTES,
+        "Configuration defaults exceed the NVS record size"
+    );
     Ok(())
 }
 

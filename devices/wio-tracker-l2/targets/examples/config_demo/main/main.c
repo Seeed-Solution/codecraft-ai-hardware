@@ -11,7 +11,8 @@
 
 static esp_err_t configured_scan(uint16_t *count)
 {
-    char ssid[33];
+    // ESP-IDF esp_wifi_types_generic.h reserves one extra byte for the terminator.
+    char ssid[sizeof(((wifi_ap_record_t *)0)->ssid)];
     esp_err_t err = codecraft_config_get_string("wifi_ssid", ssid, sizeof ssid);
     if (err == ESP_ERR_NOT_FOUND) return bsp_wifi_scan_count(count);
     if (err != ESP_OK) return err;
@@ -37,7 +38,7 @@ void app_main(void)
     for (;;) {
         int64_t interval = 60;
         esp_err_t err = codecraft_config_get_integer("report_interval_s", &interval);
-        if (err != ESP_OK || interval < 1 || interval > 3600) interval = 60;
+        if (err != ESP_OK) interval = 60;
         uint16_t count = 0;
         if (configured_scan(&count) == ESP_OK)
             ESP_LOGI("config_demo", "APs: %u, next scan in %" PRId64 " seconds", count, interval);

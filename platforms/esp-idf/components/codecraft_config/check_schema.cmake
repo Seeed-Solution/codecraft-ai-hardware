@@ -47,7 +47,40 @@ def check_strings(value):
         for key, item in value.items(): check_strings(key); check_strings(item)
     elif isinstance(value, list):
         for item in value: check_strings(item)
-check_strings(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), object_pairs_hook=pairs))
+def integer(token):
+    if token == "-0":
+        raise ValueError("Use 0 for an integer zero")
+    return int(token)
+schema = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"),
+                    object_pairs_hook=pairs, parse_int=integer)
+check_strings(schema)
+safe_integer = 2**53 - 1
+defaults = {}
+for field in schema["precheck_fields"]:
+    kind = field["type"]
+    value = field.get("default")
+    for key in ("minimum", "maximum", "max_bytes"):
+        if key not in field:
+            continue
+        bound = field[key]
+        if type(bound) is not int or abs(bound) > safe_integer:
+            raise ValueError(f"{key} must be a safe integer")
+        if key == "max_bytes":
+            if kind != "string" or not 1 <= bound <= 8192:
+                raise ValueError("max_bytes must be 1..8192 and apply to a string field")
+            if isinstance(value, str) and len(value.encode("utf-8")) > bound:
+                raise ValueError("Default exceeds max_bytes")
+        elif kind != "integer":
+            raise ValueError(f"{key} requires an integer field")
+    lower = field.get("minimum", -safe_integer)
+    upper = field.get("maximum", safe_integer)
+    if lower > upper or (type(value) is int and not lower <= value <= upper):
+        raise ValueError("Invalid field interval or default")
+    if "default" in field:
+        defaults[field["key"]] = value
+record = dict(app_id=schema["app_id"], schema_version=schema["schema_version"], revision=1, values=defaults)
+if len(json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) >= 8192:
+    raise ValueError("Application configuration defaults exceed the 8192-byte NVS record (including NUL)")
 ]=] "${schema_file}" RESULT_VARIABLE raw_error ERROR_VARIABLE reason)
     if(NOT raw_error EQUAL 0)
         message(FATAL_ERROR "Invalid raw configuration declaration: ${reason}")
@@ -71,7 +104,7 @@ check_strings(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), 
     set(keys)
     foreach(i RANGE 0 ${last})
         string(JSON field GET "${document}" precheck_fields ${i})
-        cc_config_keys("${field}" key name type default required secret)
+        cc_config_keys("${field}" key name type default required secret minimum maximum max_bytes)
         foreach(property key name type)
             cc_config_type("${field}" ${property} STRING)
         endforeach()

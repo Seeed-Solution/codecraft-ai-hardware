@@ -5,12 +5,33 @@
 #include <stdio.h>
 #include <string.h>
 
+// cJSON copies unescaped bytes verbatim. Accept only Unicode scalar values
+// encoded in their shortest UTF-8 form before parsing a frame or NVS record.
+static bool valid_utf8(const unsigned char *p)
+{
+    while (*p) {
+        unsigned char lead = *p++;
+        if (lead < 0x80) continue;
+        if (lead < 0xc2 || lead > 0xf4) return false;
+        if ((lead == 0xe0 && *p < 0xa0) || (lead == 0xed && *p >= 0xa0) ||
+            (lead == 0xf0 && *p < 0x90) || (lead == 0xf4 && *p >= 0x90)) return false;
+        unsigned remaining = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+        while (remaining--) {
+            if ((*p & 0xc0) != 0x80) return false;
+            p++;
+        }
+    }
+    return true;
+}
+
 cJSON *cc_config_parse(const char *text)
 {
     // Bound cJSON's recursive call depth before parsing untrusted serial data.
+    if (!valid_utf8((const unsigned char *)text)) return NULL;
     unsigned depth = 0;
     bool quoted = false;
     for (const char *p = text; *p; p++) {
+        if (quoted && (unsigned char)*p < 0x20) return NULL;
         if (quoted && *p == '\\') {
             if (!p[1] || strncmp(p + 1, "u0000", 5) == 0) return NULL;
             p++;
@@ -76,10 +97,16 @@ static bool matches(const cJSON *field, const cJSON *value)
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(field, "type"));
     if (!type) return false;
     if (strcmp(type, "string") == 0) {
-        return cJSON_IsString(value) && (value->valuestring[0] ||
+        const cJSON *limit = cJSON_GetObjectItemCaseSensitive(field, "max_bytes");
+        return cJSON_IsString(value) && (!limit || strlen(value->valuestring) <= (size_t)limit->valueint) &&
+            (value->valuestring[0] ||
             !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(field, "required")));
     }
+    const cJSON *lower = cJSON_GetObjectItemCaseSensitive(field, "minimum");
+    const cJSON *upper = cJSON_GetObjectItemCaseSensitive(field, "maximum");
     return strcmp(type, "integer") == 0 && cJSON_IsNumber(value) &&
+        (!lower || value->valuedouble >= lower->valuedouble) &&
+        (!upper || value->valuedouble <= upper->valuedouble) &&
         fabs(value->valuedouble) <= (double)CC_CONFIG_MAX_REVISION &&
         trunc(value->valuedouble) == value->valuedouble;
 }

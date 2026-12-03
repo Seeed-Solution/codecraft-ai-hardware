@@ -17,17 +17,21 @@ Wi-Fi network or call an external API.
   "app_id": "wio-tracker-l2.config_demo",
   "schema_version": 1,
   "precheck_fields": [
-    {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":true},
+    {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":true,"max_bytes":32},
     {"key":"api_token","name":"API token","type":"string","secret":true},
-    {"key":"report_interval_s","name":"Scan interval (seconds)","type":"integer","default":60}
+    {"key":"report_interval_s","name":"Scan interval (seconds)","type":"integer","default":60,"minimum":1,"maximum":3600}
   ]
 }
 ```
 
 An empty field list is valid. Field names are display labels. Keys are unique,
 start with an ASCII letter and contain only letters, digits and underscores.
-Signed integer values must fit the JavaScript safe-integer range. A secret
-field cannot declare a default. Publish field definitions only. Keep real user
+Signed integers must fit the JavaScript safe-integer range. Optional `minimum`
+and `maximum` constrain integer fields inclusively. Optional `max_bytes`
+constrains strings by their UTF-8 byte length (1–8192). The build and release
+checks require the initial record of all defaults, including metadata and its
+terminating NUL, to fit in 8192 bytes. The same record limit applies when
+merging user values into NVS. Secret fields cannot declare a default. Publish field definitions only. Keep real user
 values, serial captures and credentials outside version control.
 
 The build embeds the declaration and serial settings into the application
@@ -59,6 +63,8 @@ Partial validation failures preserve the previous revision. On storage
 corruption, identity mismatch or a different schema version, the service
 keeps the identity handshake available and rejects reads/writes. An application
 schema change needs an explicit migration or reprovisioning decision.
+For pre-release L2 demos, a saved SSID over 32 bytes or an interval outside
+1–3600 seconds requires reprovisioning before the updated demo can use that record.
 A normal reboot retains NVS. Full-image writes can overwrite it. Preserving
 settings across an upgrade requires a compatible layout and unchanged NVS
 sectors. This protocol does not itself authenticate a physically connected host
