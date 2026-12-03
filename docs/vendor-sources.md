@@ -38,7 +38,7 @@ Generated references. Read primary sources before relying on facts.
 
 [Authoritative sources and notes](../devices/wio-terminal/AGENTS.md#sources)
 
-## Wio Tracker L2
+## Wio Tracker L2_Pro
 
 [Authoritative sources and notes](../devices/wio-tracker-l2/AGENTS.md#sources)
 

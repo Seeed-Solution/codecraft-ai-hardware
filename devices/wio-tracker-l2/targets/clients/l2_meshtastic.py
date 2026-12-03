@@ -1,4 +1,4 @@
-"""Local companion operations for Wio Tracker L2 running Meshtastic (Python client 2.7.11)."""
+"""Local companion operations for Wio Tracker L2_Pro running Meshtastic (Python client 2.7.11)."""
 from contextlib import contextmanager
 
 

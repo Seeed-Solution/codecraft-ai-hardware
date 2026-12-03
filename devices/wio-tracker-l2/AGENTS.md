@@ -1,9 +1,9 @@
-# Wio Tracker L2
+# Wio Tracker L2_Pro
 
 ## Overview
 
-Wio Tracker L2 is a board for custom LoRa trackers with a screen, GNSS, microSD
-storage and an external battery connector. Use it to build a portable off-grid
+Wio Tracker L2_Pro is an enclosed LoRa tracker with a screen, GNSS, microSD
+storage and a built-in 3000 mAh Li-ion battery. Use it to build a portable off-grid
 messaging or mapping device, or to prototype an ESP32-S3 Wi-Fi application.
 
 ## Profile
@@ -24,20 +24,13 @@ region configuration.
 
 ## Physical layout
 
-![Wio Tracker L2, front view with landscape display and exposed board edges][front]
+![Wio Tracker L2_Pro with enclosure and antenna][front]
 
-Viewed from the front with the screen text upright, the L2 has a black landscape
-display with a rectangular bezel. The dark board extends above and below the
-screen, exposing rows of holes. An amber display flex is visible on the right.
-The base L2 is supplied without an enclosure and accepts an external Li-ion
-battery. [Official model comparison][models]
+The L2_Pro ships with an enclosure and a built-in battery. The [official
+model comparison][models] shows the assembled Pro alongside the bare L2 board.
 
-**Dimensions and weight.** Seeed specifies **87.5 mm long × 69 mm wide ×
-26.6 mm thick** with the LoRa antenna folded, and a device weight of **171.5 g**.
-These are the assembled device figures. The base L2 comparison lists no shell
-and an external battery. Its PCB outline, populated thickness and weight are
-not dimensioned separately. The cited specification gives no ingress rating.
-[Specification][mechanical-spec] · [Model comparison][models]
+**Dimensions and weight.** With the LoRa antenna folded, the assembled tracker
+measures **87.5 × 69 × 26.6 mm** and weighs **171.5 g**. [Specification][mechanical-spec]
 
 **Controls and connectors.** Hold the screen facing you, with the text upright
 and USB-C at the bottom. The vendor labels the illustrated assembly **Wio
@@ -62,10 +55,10 @@ Meshtastic, the [companion guide][mesh] covers the USB, BLE and TCP transports.
 ## Hardware notes
 
 - Controller and storage. The Wio-S3 module combines ESP32-S3 and SX1262. Seeed lists 16 MB flash, 8 MB PSRAM and a microSD card slot. [Seeed specification][vendor]
-- Connectivity. The L2 supports 2.4 GHz Wi-Fi, Bluetooth LE and SX1262 LoRa. USB-C carries power and data. The Grove port exposes two data signals. [Seeed specification][vendor] · [Connection guide][getting-started]
+- Connectivity. The L2_Pro supports 2.4 GHz Wi-Fi, Bluetooth LE and SX1262 LoRa. USB-C carries power and data. The Grove port exposes two data signals. [Seeed specification][vendor] · [Connection guide][getting-started]
 - Inputs. The series specification lists L76K GNSS, a microphone, a touch panel on the IPS configuration, and wake, user/boot and reset buttons plus a power switch. [Seeed specification][vendor]
 - Outputs. The QSPI display interface supports the IPS and e-paper options. The documented IPS panel is 3.2 inches with 320 × 240 pixels in landscape. The series diagram shows an I²S codec and speaker port. [Seeed specification][vendor]
-- Power. Seeed lists USB-C input and solar input. The base L2 accepts an external Li-ion battery via a connector. Battery capacity and pack dimensions depend on the pack selected. [Model comparison][models]
+- Power. Seeed lists USB-C input and solar input. The L2_Pro contains a built-in 3000 mAh Li-ion battery. [Model comparison][models]
 
 ## Pins and signals
 
@@ -124,13 +117,13 @@ from expander bits and documents the reset-time straps on GPIO0 and GPIO46.
 | --- | --- | --- | --- | --- | --- | --- |
 | Power input (`power`) | string | USB-C | — | documented | [hardware notes][notes] | lists {value} input and solar input |
 | Solar power (`solar`) | string | solar input | — | documented | [hardware notes][notes] | USB-C input and {value} |
-| Battery (`battery`) | string | external Li-ion battery | — | documented | [hardware notes][notes] | accepts an {value} via a connector |
+| Battery (`battery`) | string | 3000 mAh Li-ion battery | — | documented | [hardware notes][notes] | contains a built-in {value} |
 
 ### Accessories
 
 | Fact | Type | Value | Unit | Status | Source | Assertion / reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| Device-specific accessories (`accessories`) | string | — | — | unknown | — | The model comparison gives no dedicated accessory SKU for the base L2. |
+| Device-specific accessories (`accessories`) | string | — | — | unknown | — | The model comparison gives no dedicated accessory SKU for the L2_Pro. |
 
 ## Intent routing
 
@@ -140,7 +133,7 @@ from expander bits and documents the reset-time straps on GPIO0 and GPIO46.
 | Connect an installed Meshtastic node | Phone pairing in MUI/BaseUI and host access via BLE, USB or TCP | [Connection guide][mesh] | [connect()][client] |
 | Join Wi-Fi or choose the LoRa region | Personal network credentials, region selection and readback | [Configuration guide][mesh] | [join_wifi(), select_region(), region()][client] |
 | Wire a peripheral | Bus signals, expander controls and boot constraints | [Pins and signals][pins] | None |
-| Illustrate the base L2 | Official product photo, orientation and visible features | [Product image guide][imagery] | None |
+| Illustrate the L2_Pro | Official product photo, orientation and visible features | [Product image guide][imagery] | None |
 
 ## Limitations
 
@@ -152,7 +145,7 @@ from expander bits and documents the reset-time straps on GPIO0 and GPIO46.
 
 ### Preconditions
 
-Identify the L2, board revision, USB port and firmware. Obtain authorization
+Identify the L2_Pro, board revision, USB port and firmware. Obtain authorization
 for device writes. Use a known 2.4 GHz AP for the native scan. Run the
 Meshtastic cases on a unit with that firmware installed.
 
@@ -178,8 +171,8 @@ Expected: Both transports identify the same node and report the same region.
 ## Sources
 
 - [Seeed L2 introduction — board specifications and signal assignments][vendor]
-- [Version comparison — base L2 configuration and purchase availability][models]
-- [Official L2 front photograph — bare-board display assembly][front]
+- [Version comparison — L2_Pro configuration and purchase availability][models]
+- [Official L2_Pro photograph — enclosed tracker][front]
 - [Seeed specification — folded dimensions and assembled weight][mechanical-spec]
 - [Seeed PCB diagram — component-side controls and connectors][pcb-view]
 - [Seeed exterior diagram — front-facing button order][controls-view]
@@ -195,8 +188,8 @@ Expected: Both transports identify the same node and report the same region.
 
 [notes]: AGENTS.md#hardware-notes
 [vendor]: https://wiki.seeedstudio.com/meshtastic_wio_tracker_l2_intro/
-[models]: https://wiki.seeedstudio.com/meshtastic_wio_tracker_l2_intro/#version-comparison
-[front]: https://files.seeedstudio.com/wiki/SenseCAP/Wio_Tracker_L2/3-100026809-Wio-Tracker-L2.jpg
+[models]: https://wiki.seeedstudio.com/meshtastic_wio_tracker_l2_intro/#l2-series-model
+[front]: https://files.seeedstudio.com/wiki/SenseCAP/Wio_Tracker_L2/3-wio-tracke-l2-pro_1.avif
 [getting-started]: https://wiki.seeedstudio.com/get_started_with_meshtastic_wio_tracker_l2/
 [mesh]: reference/meshtastic.md
 [pins]: reference/pins-and-signals.md
