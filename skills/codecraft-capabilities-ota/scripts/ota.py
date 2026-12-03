@@ -2,6 +2,7 @@
 """CodeCraft OTA owner client: manage your own community firmware products, releases,
 rollout lists and upgrade events. Standard library only; no automatic retries."""
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -30,6 +31,13 @@ MAC = re.compile(r'^[0-9A-Fa-f]{12}$')
 PRODUCT_TYPE = re.compile(r'^[a-z0-9][a-z0-9-]{1,31}$')
 DEVICE_KEY = re.compile(r'^[0-9A-Fa-f]{32}$')
 EVENTS = ('check', 'download_ok', 'download_fail', 'apply_ok', 'apply_fail')
+DEFAULT_PRODUCT_TYPE = 'dev-board'
+# Device check, download and report use the gateway for the same environment.
+# Owner calls stay on the Fleet host named by CODECRAFT_API_ORIGIN.
+DEVICE_GATEWAY_BY_FLEET = {
+    'codecraft-fleet.seeed.cc': 'https://api-gateway.seeed.cc',
+    'test-codecraft-fleet.seeed.cc': 'https://test-api-gateway.seeed.cc',
+}
 
 
 def api_path_ok(path):
@@ -91,23 +99,64 @@ def multipart(fields, filename, data):
     return b''.join(parts), 'multipart/form-data; boundary=' + boundary
 
 
+def https_origin(value, label):
+    parsed = urllib.parse.urlsplit(value.strip())
+    local_http = parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1', '::1')
+    if (not parsed.hostname or (parsed.scheme != 'https' and not local_http)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path not in ('', '/')):
+        raise SkillError(f'{label} must be an HTTPS origin without path, credentials or query.')
+    return value.strip().rstrip('/')
+
+
+def device_origin(owner_origin):
+    """Gateway the device firmware must call. Owner login stays on the Fleet origin."""
+    configured = os.environ.get('CODECRAFT_DEVICE_ORIGIN', '').strip()
+    if configured:
+        return https_origin(configured, 'CODECRAFT_DEVICE_ORIGIN')
+    host = urllib.parse.urlsplit(owner_origin).hostname or ''
+    mapped = DEVICE_GATEWAY_BY_FLEET.get(host)
+    if mapped:
+        return mapped
+    if host in ('localhost', '127.0.0.1', '::1'):
+        return owner_origin
+    raise SkillError('Set CODECRAFT_DEVICE_ORIGIN to the device gateway for this owner origin.')
+
+
+def private_line(path):
+    try:
+        text = Path(path).expanduser().read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
+    if not text or re.search(r'[\s\x00-\x1f\x7f]', text) or len(text) > 256:
+        return ''
+    return text
+
+
+def load_authorization():
+    # Same Access ID and Access Key the user already used to upload to CodeCraft Hub.
+    id_file = os.environ.get('CODECRAFT_ACCESS_ID_FILE')
+    key_file = os.environ.get('CODECRAFT_ACCESS_KEY_FILE')
+    if id_file or key_file:
+        access_id = private_line(id_file or '')
+        access_key = private_line(key_file or '')
+        if not access_id or not access_key or ':' in access_id:
+            raise SkillError('CODECRAFT_ACCESS_ID_FILE and CODECRAFT_ACCESS_KEY_FILE must each contain one value, and the Access ID cannot contain a colon.')
+        return 'Basic ' + base64.b64encode(f'{access_id}:{access_key}'.encode()).decode('ascii')
+    token_file = os.environ.get('CODECRAFT_ACCESS_TOKEN_FILE')
+    if token_file:
+        token = private_line(token_file)
+        if token:
+            return 'Bearer ' + token
+    raise SkillError('Set CODECRAFT_ACCESS_ID_FILE and CODECRAFT_ACCESS_KEY_FILE to the Access ID and Access Key already used for CodeCraft Hub.')
+
+
 class OTAAPI:
     def __init__(self):
-        origin = os.environ.get('CODECRAFT_API_ORIGIN', '')
-        parsed = urllib.parse.urlsplit(origin)
-        local_http = parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1', '::1')
-        if (not parsed.hostname or (parsed.scheme != 'https' and not local_http)
-                or parsed.username or parsed.password or parsed.query or parsed.fragment
-                or parsed.path not in ('', '/')):
-            raise SkillError('CODECRAFT_API_ORIGIN must be an HTTPS origin without path/credentials/query; HTTP is allowed only on loopback.')
-        token_file = os.environ.get('CODECRAFT_ACCESS_TOKEN_FILE')
-        if not token_file:
-            raise SkillError('Set CODECRAFT_ACCESS_TOKEN_FILE to a private file containing your CodeCraft account access token.')
-        token = read_limited(token_file, 8192).decode('utf-8', 'replace').strip()
-        if not token or re.search(r'[\s\x00-\x1f\x7f]', token):
-            raise SkillError('The access token file must contain exactly one token without whitespace.')
-        self.origin = origin.rstrip('/')
-        self.authorization = 'Bearer ' + token
+        origin = os.environ.get('CODECRAFT_API_ORIGIN', 'https://codecraft-fleet.seeed.cc')
+        self.origin = https_origin(origin, 'CODECRAFT_API_ORIGIN')
+        self.device_origin = device_origin(self.origin)
+        self.authorization = load_authorization()
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def call(self, method, path, query=None, body=None, raw=None, content_type=None, auth=True):
@@ -159,7 +208,7 @@ class OTAAPI:
             pass
         finally:
             error.close()
-        hints = {401: 'The access token is missing, invalid or expired.', 403: 'This operation is not allowed for your account or resource.',
+        hints = {401: 'The Access Key or access token was rejected.', 403: 'This operation is not allowed for your account or resource.',
                  404: 'The product or release was not found.', 409: 'The resource state does not allow this operation.',
                  413: 'The firmware exceeds the size limit.', 422: 'The request parameters are invalid.',
                  429: 'The daily upload limit is exhausted.', 503: 'The service is temporarily unavailable.'}
@@ -379,15 +428,15 @@ def devices(api, args):
         raise SkillError('Claim response was incomplete; no automatic retry.')
     path = write_credentials(out, {
         'eui': eui.upper(),
-        'device_key': key.upper(),
+        'device_key': key,
         'mac': mac,
         'product_type': ptype,
         'binding_id': binding_id,
-        'api_origin': api.origin,
+        'api_origin': api.device_origin,
     })
     # Never print device_key: stdout only confirms what was written.
     emit({'eui': eui.upper(), 'mac': mac, 'product_type': ptype, 'binding_id': binding_id,
-          'credentials_file': path})
+          'device_origin': api.device_origin, 'credentials_file': path})
 
 
 def add_paging(parser):
@@ -475,7 +524,7 @@ def parser():
     item.add_argument('--platform-code', default='code_craft')
     item = d.add_parser('provision', help='Claim EUI/DeviceKey for one device and write a private credentials file')
     item.add_argument('--mac', required=True, help='12 hex MAC characters, no separators')
-    item.add_argument('--product-type', required=True, help='Enabled product type code, e.g. dev-board')
+    item.add_argument('--product-type', default=DEFAULT_PRODUCT_TYPE, help='Enabled product type code; default dev-board')
     item.add_argument('--out', required=True, help='Private path for the credentials JSON (created, never overwritten)')
     item.add_argument('--platform-code', default='code_craft')
     item.add_argument('--fw-version', help='Optional MAJOR.MINOR.PATCH reported at claim')

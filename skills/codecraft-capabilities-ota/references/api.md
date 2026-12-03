@@ -4,9 +4,9 @@ All paths start with `/deviceapi/ota-services/v1`. Every JSON response uses the 
 
 ## Authentication and network
 
-Owner calls send `Authorization: Bearer <account access token>`. The `Bearer` scheme belongs to owner calls only; devices use the `Device` scheme described in [device integration](device-integration.md). Never put the token in a URL, a command argument, a prompt or version control.
+Owner calls send `Authorization: Basic base64(accessId:accessKey)` using the same Access Key as CodeCraft Hub. `Bearer <user-center access token>` is accepted only when that key is not configured. Devices use the `Device` scheme described in [device integration](device-integration.md). Never put the key or token in a URL, a command argument, a prompt or version control.
 
-The helper reads the origin from `CODECRAFT_API_ORIGIN` (HTTPS origin without a path; plain HTTP only for loopback) and the token from the private file named by `CODECRAFT_ACCESS_TOKEN_FILE`. Default origin `https://codecraft-fleet.seeed.cc` (same host as the Fleet admin UI). Paths stay `/deviceapi/ota-services/v1/...` (and binding paths under `/deviceapi/device-management/v1/...`); that host reverse-proxies them to the service with the user token. Do not use `api-gateway` for owner calls. If the user supplies another origin, use only that value. It rejects redirects, ignores proxy settings, never prints the token, and never retries. The account is taken from the token: a request cannot name another owner, and a product, release or event that belongs to someone else is not accessible (HTTP 403 or 404).
+The helper reads the owner origin from `CODECRAFT_API_ORIGIN` (HTTPS origin without a path; plain HTTP only for loopback). Default owner origin `https://codecraft-fleet.seeed.cc` (same host as the Fleet admin UI). Test owner origin `https://test-codecraft-fleet.seeed.cc`. It reads the Access ID and Access Key from `CODECRAFT_ACCESS_ID_FILE` and `CODECRAFT_ACCESS_KEY_FILE`. The service resolves the key to the user-center user that owns the organization. Owner paths stay `/deviceapi/ota-services/v1/...` (and binding paths under `/deviceapi/device-management/v1/...`) on the Fleet origin. Device check, download and report use the paired gateway with the Device credential: production `https://api-gateway.seeed.cc`, test `https://test-api-gateway.seeed.cc`. `CODECRAFT_DEVICE_ORIGIN` overrides that gateway. It rejects redirects, ignores proxy settings, never prints the key or token, and never retries a failed write. The account is taken from the key: a request cannot name another owner, and a product, release or event that belongs to someone else is not accessible (HTTP 403 or 404).
 
 ## Device credentials
 
@@ -22,12 +22,12 @@ Community devices need an EUI and DeviceKey before they can call OTA. The owner 
 Helper commands (preferred over raw HTTP when burning credentials on a workstation):
 
 ```sh
-python3 scripts/ota.py devices provision --mac MAC --product-type PRODUCT_TYPE --out PRIVATE.json
+python3 scripts/ota.py devices provision --mac MAC --out PRIVATE.json
 python3 scripts/ota.py devices list
 python3 scripts/ota.py devices pairing-code
 ```
 
-`devices provision` writes the private JSON once (`eui`, `device_key`, `mac`, `product_type`, `binding_id`, `api_origin`) and prints a summary without the DeviceKey. Same account + same MAC while still `bound` reuses the EUI and rotates the DeviceKey. A MAC bound to another account returns HTTP 409. Rollout allow/deny lists may only reference EUIs bound to the same owner account.
+`devices provision` writes the private JSON once (`eui`, `device_key`, `mac`, `product_type`, `binding_id`, `api_origin`) and prints a summary without the DeviceKey. `api_origin` and stdout `device_origin` are the device gateway, not the Fleet host. Same account + same MAC while still `bound` reuses the EUI and rotates the DeviceKey. A MAC bound to another account returns HTTP 409. Rollout allow/deny lists may only reference EUIs bound to the same owner account.
 
 ## Products
 
@@ -78,6 +78,6 @@ A device is offered a release when it is not on the `deny` list and it is on the
 - 404: the product or release does not exist for this account.
 - 409: the state does not allow the change (duplicate version, second non-full published release, deleting a non-draft release or a product that has releases).
 - 413: the firmware exceeds the size limit. 422: invalid parameters. 429: daily upload limit reached. 503: temporarily unavailable.
-- Device routes (`/check`, download, `/reports`): business `code` 11201 (often `You have no options permission`) means DeviceKey rejected. Credentials are bound to the Fleet/device-gateway environment pair that minted them; re-provision on the current Fleet origin and burn the new key. Do not treat 11201 as a missing product, publish or rollout problem.
+- Device routes (`/check`, download, `/reports`): a Device-auth rejection means the DeviceKey was rejected. Those routes are on the environment gateway, not the Fleet host. Re-provision on the current Fleet origin, burn the new key, and call the paired gateway. Do not treat this as a missing product, publish or rollout problem.
 
 Do not retry a write automatically, switch accounts, or change product keys to bypass a limit. A timeout leaves the outcome uncertain: query the current state first.

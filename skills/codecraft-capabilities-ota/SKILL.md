@@ -1,8 +1,8 @@
 ---
 name: codecraft-capabilities-ota
-description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your account access token, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
+description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your CodeCraft Access ID and Access Key, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
   api-version: "v1"
 ---
 
@@ -10,7 +10,7 @@ metadata:
 
 ## Roles
 
-- **Firmware owner (workstation or Agent):** creates community products, uploads and publishes versions, controls the rollout, and reads upgrade events for your own releases. Authenticated with your CodeCraft account access token. Use the helper below and the [owner API](references/api.md). The same account provisions each device's EUI/DeviceKey (end users do not need to sign in).
+- **Firmware owner (workstation or Agent):** creates community products, uploads and publishes versions, controls the rollout, and reads upgrade events for your own releases. Authenticated with the same Access ID and Access Key used for CodeCraft Hub. Use the helper below and the [owner API](references/api.md). The same account provisions each device's EUI/DeviceKey (end users do not need to sign in).
 - **Device (MCU or Linux):** checks for an update, downloads the image, verifies it and reports the result. Authenticated with the device's own EUI/DeviceKey. Read [device integration](references/device-integration.md); the helper script is not a device runtime.
 
 Installing this skill grants no access. Run only the operations the user asked for. Publishing, promoting, yanking, rollout changes and deletions affect devices in the field: obtain the user's explicit approval for each of them, then add `--confirm`.
@@ -19,20 +19,38 @@ Installing this skill grants no access. Run only the operations the user asked f
 
 Community OTA check/download/report always uses Device auth. There is no anonymous path. The owner account mints credentials once per device and burns them into the firmware or protected storage; the person flashing the board does not need a separate CodeCraft login.
 
-**Environment pair (mandatory).** Owner Fleet origin and device gateway are one matched pair. Credentials minted on a Fleet origin authenticate only against that environment's device gateway. Never mix: do not burn a board's existing EUI/DeviceKey from another origin into firmware that talks to a different device gateway, and do not point a device at a gateway while provisioning against a different Fleet host. Production defaults: owner helper `https://codecraft-fleet.seeed.cc`, device firmware `https://api-gateway.seeed.cc`. If the user names another Fleet origin (for example a test Fleet host), use only that value for every owner/provision call in the session, and set the device `CODECRAFT_API_ORIGIN` only to the matching device gateway the user supplies for that same environment—never keep production credentials or the production device gateway.
+**Two origins.** Owner calls (products, releases, rollout, events, `devices provision`) use the Fleet host. Device check, download and report use the API gateway for the same environment. Do not put the Fleet host in firmware.
 
-Inputs the user must provide (do not invent them): the device MAC (12 hex characters, no separators), an enabled `product_type` code (for example `dev-board`), a private output path for the credentials file, and—when not using the production pair—both the Fleet origin and the device gateway for that environment.
+| Environment | Owner `CODECRAFT_API_ORIGIN` | Device firmware origin |
+| --- | --- | --- |
+| production | `https://codecraft-fleet.seeed.cc` | `https://api-gateway.seeed.cc` |
+| test | `https://test-codecraft-fleet.seeed.cc` | `https://test-api-gateway.seeed.cc` |
+
+If the user names the test Fleet host, set `CODECRAFT_API_ORIGIN` to that host for owner commands, and set the firmware origin to `https://test-api-gateway.seeed.cc`. Do not mix production and test, and do not invent other hosts. `devices provision` prints `device_origin`; copy that value into firmware.
+
+Inputs the user must provide: the device MAC (12 hex characters, no separators) and a private output path for the credentials file. When not using the production host, also set the Fleet origin for that environment. `product_type` defaults to `dev-board`; pass `--product-type` only when the user names a different enabled code.
+
+Owner calls use the same Access ID and Access Key already used for CodeCraft Hub. Write each value into its own private file and export the paths. Do not print the values, and do not ask the user to copy a browser cookie.
+
+```sh
+umask 077
+mkdir -p "$HOME/.config/codecraft"
+printf '%s' "$ACCESS_ID" > "$HOME/.config/codecraft/access-id"
+printf '%s' "$ACCESS_KEY" > "$HOME/.config/codecraft/access-key"
+chmod 600 "$HOME/.config/codecraft/access-id" "$HOME/.config/codecraft/access-key"
+export CODECRAFT_ACCESS_ID_FILE=$HOME/.config/codecraft/access-id
+export CODECRAFT_ACCESS_KEY_FILE=$HOME/.config/codecraft/access-key
+```
 
 ```sh
 python3 scripts/ota.py devices provision \
   --mac DEVICE_MAC \
-  --product-type PRODUCT_TYPE \
   --out /absolute/private/path/device-credentials.json
 ```
 
-Stdout returns `eui`, `mac`, `product_type`, `binding_id` and `credentials_file` only. The DeviceKey is written solely into that private JSON file (`chmod 600`, never commit it, never paste it into prompts). Copy `eui` / `device_key` into the device `config.h` (or NVS); set the device `CODECRAFT_API_ORIGIN` to the device gateway of the **same** environment used for `devices provision` (production default `https://api-gateway.seeed.cc`)—not the Fleet host used by this helper. Keep the credentials file offline. Same owner + same MAC while still bound on **that** Fleet origin reuses the EUI and rotates the DeviceKey.
+Stdout returns `eui`, `mac`, `product_type`, `binding_id`, `device_origin` and `credentials_file` only. The DeviceKey is written solely into that private JSON file (`chmod 600`, never commit it, never paste it into prompts). Copy `eui` / `device_key` into the device `config.h` (or NVS). Set the device `CODECRAFT_API_ORIGIN` to `device_origin` (production `https://api-gateway.seeed.cc`, test `https://test-api-gateway.seeed.cc`). The credentials file field `api_origin` is that same gateway. Keep the credentials file offline. Same owner + same MAC while still bound on **that** Fleet origin reuses the EUI and rotates the DeviceKey.
 
-When `/check` (or download/report) returns business `code` **11201** (often `You have no options permission`) or another Device-auth rejection: the DeviceKey is rejected. Typical cause is credentials from a different environment or a stale key. Stop retrying with the board's old EUI/DeviceKey. Re-run `devices provision` against the Fleet origin configured for this session, burn the new credentials, and keep the firmware device gateway matched to that origin. Do not invent hosts or invent a new MAC to bypass this.
+When `/check` (or download/report) rejects the Device credential: the DeviceKey is rejected. Typical cause is a stale key, or firmware pointed at the Fleet host or the other environment's gateway. Stop retrying with the board's old EUI/DeviceKey. Re-run `devices provision` against the Fleet origin configured for this session, burn the new credentials, and set the firmware origin to the printed `device_origin`. Do not invent hosts or invent a new MAC to bypass this.
 
 List devices already bound to the account (for staged rollout allow lists):
 
@@ -51,16 +69,14 @@ A device can only update over the air if its firmware carries an update client, 
 
 Requires Python 3.10+ and the standard library only. Run commands from this installed skill's root directory (the directory containing this `SKILL.md` and `scripts/`), in a POSIX shell. On Windows, use WSL.
 
-Two inputs are provided by the user; the helper does not discover, create or refresh them:
+The user supplies the Fleet origin when it is not production. Owner calls authenticate with the Hub Access Key.
 
-- `CODECRAFT_API_ORIGIN`: HTTPS origin without a path (HTTP only on loopback). Default `https://codecraft-fleet.seeed.cc` — same host as the CodeCraft Fleet admin UI (user Bearer → `/deviceapi/ota-services/v1/*` and `/deviceapi/device-management/v1/bindings*`). If the user supplies another origin, use only that value; do not invent hosts. Do not point this helper at `api-gateway` (device DeviceKey traffic only).
-- `CODECRAFT_ACCESS_TOKEN_FILE`: absolute path of a private file that contains only your CodeCraft account access token. Restrict it with `chmod 600`, keep it out of version control, and never place the token in prompts, command lines or URLs.
-
-Check that both are configured without printing the token:
+- `CODECRAFT_API_ORIGIN`: HTTPS origin without a path (HTTP only on loopback). Default `https://codecraft-fleet.seeed.cc` — owner calls only. Device check, download and report use the paired gateway (`https://api-gateway.seeed.cc`, or `https://test-api-gateway.seeed.cc` when this origin is the test Fleet host). Optional `CODECRAFT_DEVICE_ORIGIN` overrides that gateway. Do not invent hosts.
+- `CODECRAFT_ACCESS_ID_FILE` and `CODECRAFT_ACCESS_KEY_FILE`: private files with the Access ID and Access Key. Never print them.
+- `CODECRAFT_ACCESS_TOKEN_FILE`: optional user-center access token, used only when the Access Key files are not set.
 
 ```sh
 export CODECRAFT_API_ORIGIN="${CODECRAFT_API_ORIGIN:-https://codecraft-fleet.seeed.cc}"
-test -r "${CODECRAFT_ACCESS_TOKEN_FILE:?Set CODECRAFT_ACCESS_TOKEN_FILE to your private token file}"
 ```
 
 The helper only talks to the configured origin, rejects redirects, never retries, and prints JSON on success. A nonzero exit means failure; report stderr and do not repeat a write until you have queried the current state.
@@ -124,6 +140,6 @@ Only drafts can be deleted with `releases delete`; a product can be deleted only
 - One non-full published release per product at a time; a duplicate version, an invalid state change or a second staged release returns HTTP 409.
 - Community uploads have a small daily limit; HTTP 429 means it is exhausted. Do not create new accounts or products to bypass it.
 - A timeout or interrupted upload can still have created the draft: list releases before uploading again. No command retries automatically.
-- Device `/check` with `code` 11201 (or equivalent Device-auth failure) is not a missing product or rollout problem: fix the environment pair and re-provision as above. Do not keep calling `/check` with the previous board credentials, and do not treat it as a publish/rollout issue.
+- A Device-auth rejection on `/check` is not a missing product or rollout problem: re-provision against the current Fleet origin and point the firmware at the paired gateway. Do not keep calling `/check` with the previous board credentials, and do not treat it as a publish/rollout issue.
 - Do not claim a device updated until `apply_ok` appears in its events. A published release is not proof that any device installed it, and this skill does not establish hardware support for a board.
 - The service chooses what is offered to each device. There are no model, provider, endpoint or routing options.

@@ -7,15 +7,14 @@
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
-// Device gateway origin (DeviceKey traffic), no path, no trailing slash.
-// Must match the Fleet origin that minted DEVICE_EUI / DEVICE_KEY (same environment).
-// Default: https://api-gateway.seeed.cc
-// Owner helper / Fleet UI use https://codecraft-fleet.seeed.cc; do not put that here.
+// Device gateway, no path, no trailing slash. Not the Fleet host.
+// Production: https://api-gateway.seeed.cc
+// Test:       https://test-api-gateway.seeed.cc
 #define CODECRAFT_API_ORIGIN "https://api-gateway.seeed.cc"
 
 // Device identity: 16 hexadecimal EUI characters and 32 hexadecimal DeviceKey characters.
 // Obtain both with: python3 scripts/ota.py devices provision --mac ... --product-type ... --out ...
-// against the same environment as CODECRAFT_API_ORIGIN. Do not reuse keys from another origin.
+// Copy device_origin from that command. Do not reuse keys from another environment.
 // Copy from that private JSON; never invent credentials or commit them.
 #define DEVICE_EUI "0000000000000000"
 #define DEVICE_KEY "00000000000000000000000000000000"
