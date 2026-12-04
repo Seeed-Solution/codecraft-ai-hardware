@@ -133,7 +133,7 @@ from expander bits and documents the reset-time straps on GPIO0 and GPIO46.
 | Connect an installed Meshtastic node | Phone pairing in MUI/BaseUI and host access via BLE, USB or TCP | [Connection guide][mesh] | [connect()][client] |
 | Join Wi-Fi or choose the LoRa region | Personal network credentials, region selection and readback | [Configuration guide][mesh] | [join_wifi(), select_region(), region()][client] |
 | Wire a peripheral | Bus signals, expander controls and boot constraints | [Pins and signals][pins] | None |
-| Illustrate the L2_Pro | Official product photo, orientation and visible features | [Product image guide][imagery] | None |
+| Create an L2_Pro application cover | Transparent renders, handheld scenes and screenshot placement | [Cover image guide][imagery] | None |
 
 ## Limitations
 
@@ -179,7 +179,7 @@ Expected: Both transports identify the same node and report the same region.
 - [Seeed getting-started guide — Meshtastic pairing and network configuration][getting-started]
 - [Hardware notes — source assertions for the specifications][notes]
 - [Pin reference — grouped wiring and boot constraints][pins]
-- [Image reference — orientation and visible features][imagery]
+- [Cover image guide — renders, photographs and layouts][imagery]
 - [Meshtastic guide — connection and region selection][mesh]
 - [Target guide — toolchain and project export][build]
 - [Native Wi-Fi header — scan contract][wifi]
