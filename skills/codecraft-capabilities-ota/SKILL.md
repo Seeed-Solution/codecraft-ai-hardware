@@ -1,8 +1,8 @@
 ---
 name: codecraft-capabilities-ota
-description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your CodeCraft Access ID and Access Key, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
+description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your CodeCraft Access ID and Access Key, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Includes board-specific Wio Terminal rpcWiFi notes. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   api-version: "v1"
 ---
 
@@ -95,7 +95,7 @@ python3 scripts/ota.py devices pairing-code
 
 ## Firmware requirements
 
-A device can only update over the air if its firmware carries an update client, a version constant and flash with two application slots. For ESP32-S3 and ESP32-S31 use the complete examples: [Arduino OTA example](references/arduino-example.md) (`assets/codecraft_ota_example/`) and [ESP-IDF OTA example](references/esp-idf-example.md) (`assets/codecraft_ota_idf_example/`). For other stacks, follow [device integration](references/device-integration.md). Build the application image with the version already set, and keep the matching `--version` in mind when uploading.
+A device can only update over the air if its firmware carries an update client, a version constant and flash with two application slots. For ESP32-S3 and ESP32-S31 use the complete examples: [Arduino OTA example](references/arduino-example.md) (`assets/codecraft_ota_example/`) and [ESP-IDF OTA example](references/esp-idf-example.md) (`assets/codecraft_ota_idf_example/`). For other stacks, follow [device integration](references/device-integration.md). For **Wio Terminal only** (`rpcWiFi` / RTL8720 eRPC), also read [Wio Terminal rpcWiFi notes](references/wio-terminal-rpcwifi.md). Do not apply those rpcWiFi rules to ESP32 or other boards; do not copy ESP `setHandshakeTimeout` / `NetworkClientSecure` patterns onto Wio. Build the application image with the version already set, and keep the matching `--version` in mind when uploading.
 
 ## Setup for the owner helper
 
@@ -175,3 +175,4 @@ Only drafts can be deleted with `releases delete`; a product can be deleted only
 - A Device-auth rejection on `/check` is not a missing product or rollout problem: re-provision against the current Fleet origin and point the firmware at the paired gateway. Do not keep calling `/check` with the previous board credentials, and do not treat it as a publish/rollout issue.
 - Do not claim a device updated until `apply_ok` appears in its events. A published release is not proof that any device installed it, and this skill does not establish hardware support for a board.
 - The service chooses what is offered to each device. There are no model, provider, endpoint or routing options.
+- **Wio Terminal only:** serial stopping at `check product=` is usually a local rpcWiFi/eRPC hang (`setHandshakeTimeout` before connect), not an empty catalog — see [Wio Terminal rpcWiFi notes](references/wio-terminal-rpcwifi.md). Mid-download `early EOF` is usually `Stream` read timeout, not a bad SHA.
