@@ -132,7 +132,7 @@ Lists accept `--limit` (1–100) and `--cursor` (the `next_cursor` of the previo
 
 Follow the order below. Each step is a separate authorized operation; do not run alternatives together.
 
-1. Create the product once. For an app published to the community, `PRODUCT_KEY` is that application's ID (lowercase letters, digits, `.`, `_`, `-`). Use the ID of the app the user published; do not invent one. If the product already exists, creation returns HTTP 409 and you can continue with `releases list`:
+1. Create the product once. For an app published to the community, `PRODUCT_KEY` is that application's ID: the numeric path segment in the Fleet address `/ota/<id>` (for example `/ota/128783` means `128783`). Read it from that address; do not invent one. The key matches lowercase letters, digits, `.`, `_`, and `-`. If the product already exists, creation returns HTTP 409 and you can continue with `releases list`:
 
    ```sh
    python3 scripts/ota.py products create --key PRODUCT_KEY --name "PRODUCT NAME"
