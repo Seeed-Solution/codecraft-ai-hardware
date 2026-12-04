@@ -353,8 +353,8 @@ def rollout(api, args):
 
 
 def events(api, args):
-    if bool(args.release_id) == bool(args.eui):
-        raise SkillError('Provide exactly one of --release-id or --eui.')
+    if args.release_id and args.eui:
+        raise SkillError('Provide at most one of --release-id or --eui.')
     query = {'release_id': release_id(args.release_id) if args.release_id else None,
              'eui': eui_list([args.eui])[0] if args.eui else None, 'event': args.event, **paging(args)}
     emit(api.call('GET', BASE + '/events', query))

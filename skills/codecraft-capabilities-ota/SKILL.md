@@ -126,7 +126,7 @@ python3 scripts/ota.py events --release-id RELEASE_ID
 python3 scripts/ota.py events --eui DEVICE_EUI
 ```
 
-Lists accept `--limit` (1–100) and `--cursor` (the `next_cursor` of the previous page). `events` also accepts `--event` with one of `check`, `download_ok`, `download_fail`, `apply_ok`, `apply_fail`. Events are limited to your own releases and are kept for a limited period.
+Lists accept `--limit` (1–100) and `--cursor` (the `next_cursor` of the previous page). `events` with neither `--release-id` nor `--eui` lists upgrade events for your own releases; it also accepts `--event` with one of `check`, `download_ok`, `download_fail`, `apply_ok`, `apply_fail`. Events are limited to your own releases and are kept for a limited period.
 
 ## Publish a version
 

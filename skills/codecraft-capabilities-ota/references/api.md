@@ -51,7 +51,7 @@ python3 scripts/ota.py devices pairing-code
 | Yank | `POST /releases/{id}/yank` (published to yanked; repeating it succeeds) |
 | Delete | `DELETE /releases/{id}`; drafts only |
 
-Upload fields: `file` (the image, up to 16 MiB), `version` (`MAJOR.MINOR.PATCH`, no pre-release suffix, unique within the product), `sha256` (lowercase hexadecimal digest of the file; the helper computes it), optional `notes`, `min_compatible_version`, and `mandatory` (`true` or `1`). A release object contains `release_id`, `version`, `status`, `mandatory`, `release_notes`, `min_compatible_version`, `rollout_mode`, `rollout_percent`, `size_bytes`, `sha256`, `content_url`, `created_at`, `updated_at` and, once published, `published_at`.
+Upload fields: `file` (the image, up to 16 MiB), `version` (`MAJOR.MINOR.PATCH`, no pre-release suffix, unique within the product), `sha256` (lowercase hexadecimal digest of the file; the helper computes it), optional `notes`, `min_compatible_version`, and `mandatory` (`true` or `1`). A release object contains `release_id`, `version`, `status`, `mandatory`, `release_notes`, `min_compatible_version`, `rollout_mode`, `rollout_percent`, `size_bytes`, `sha256`, `content_url`, `created_at`, `updated_at` and, once published, `published_at`. A release list item also contains `apply_ok_count` and `apply_fail_count`, the number of successful and failed updates reported for that release.
 
 A new draft has rollout mode `allowlist` with no entries, so nothing is offered until you choose recipients. Only one published release per product may be non-full at a time. Uploads count against a daily per-account limit (HTTP 429 when exhausted). An upload whose outcome is uncertain may have created a draft; list the releases before uploading again.
 
@@ -69,7 +69,7 @@ A device is offered a release when it is not on the `deny` list and it is on the
 
 ## Events
 
-`GET /events?release_id=<id>` or `GET /events?eui=<EUI>`, with optional `event` (`check`, `download_ok`, `download_fail`, `apply_ok`, `apply_fail`), `limit` and `cursor`. Exactly one filter identifies what to read; only events for your own releases are returned. Items contain `id`, `eui`, `release_id`, `event`, `detail` (short text reported by the device) and `created_at`. A `check` event is recorded when an update is offered. Events are kept for a limited period.
+`GET /events` returns upgrade events for your own releases. Optional `release_id`, `eui`, `product_key`, `event` (`check`, `download_ok`, `download_fail`, `apply_ok`, `apply_fail`), `from` and `to` (inclusive event time in milliseconds) narrow the list. Use `limit` with `cursor`, or `page` for numbered pages that include `total`. Items contain `id`, `eui`, `release_id`, `product_key` (the application ID for a community product), `event`, `detail` (short text reported by the device) and `created_at`. A `check` event is recorded when an update is offered. Events are kept for a limited period.
 
 ## Errors and retries
 
