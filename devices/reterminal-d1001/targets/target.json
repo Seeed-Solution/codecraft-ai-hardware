@@ -1,0 +1,74 @@
+{
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
+  "device": "reterminal-d1001",
+  "example_dependencies": {
+    "button_hello": [
+      "devices/reterminal-d1001/targets/examples/button_hello/dependencies.lock",
+      "devices/reterminal-d1001/targets/examples/button_hello/main/idf_component.yml"
+    ]
+  },
+  "example_inputs": {
+    "button_hello": [
+      "devices/reterminal-d1001/targets/examples/button_hello",
+      "devices/reterminal-d1001/targets/bsp/include/bsp_button.h",
+      "devices/reterminal-d1001/targets/bsp/src/bsp_button.c"
+    ]
+  },
+  "examples": [
+    "button_hello"
+  ],
+  "firmware": {
+    "config_transport": "usb-serial-jtag",
+    "flash_baud_rate": 115200,
+    "formats": [
+      "bin"
+    ],
+    "purpose": "factory",
+    "security": "unsigned-unencrypted"
+  },
+  "id": "esp-idf/reterminal-d1001",
+  "inputs": [
+    "devices/reterminal-d1001/targets/bsp/CMakeLists.txt",
+    "devices/reterminal-d1001/targets/bsp/idf_component.yml",
+    "devices/reterminal-d1001/targets/bsp/include/bsp_pins.h",
+    "devices/reterminal-d1001/targets/sdkconfig.defaults",
+    "devices/reterminal-d1001/targets/README.md",
+    "devices/reterminal-d1001/targets/README.zh_CN.md"
+  ],
+  "interfaces": [
+    {
+      "configuration": {},
+      "example_implementation": {
+        "button_hello": [
+          "devices/reterminal-d1001/targets/bsp/include/bsp_button.h"
+        ]
+      },
+      "id": "input",
+      "implementation": [],
+      "limitations": [
+        "GPIO 3 is sampled active-high with pulls disabled, matching Seeed's factory BSP at commit 5074d3b2. That BSP's only button uses this input: a single click blanks or wakes the display, and a 3000 ms hold releases power. Physical behavior is unverified."
+      ],
+      "operations": {
+        "read": {
+          "reason": "Returns the latest debounced sample of GPIO 3. True while the pin is high.",
+          "source": "devices/reterminal-d1001/targets/bsp/include/bsp_button.h",
+          "supported": true,
+          "symbol": "bsp_button_pressed"
+        }
+      },
+      "resources": {}
+    }
+  ],
+  "path": "devices/reterminal-d1001/targets",
+  "platform": "esp-idf",
+  "schema_version": 3,
+  "toolchain": {
+    "name": "esp-idf",
+    "source": "devices/reterminal-d1001/targets/README.md",
+    "target": "esp32p4",
+    "version": "6.0.2"
+  },
+  "variants": {}
+}

@@ -82,12 +82,13 @@ or encrypt Flash.
 | reterminal-e1002 | UART console via the USB connector | Default |
 | sensecap-indicator | UART console via the USB connector | DX and GX |
 | sensecap-watcher | ESP interface on the bottom USB-C connector | Default |
+| reterminal-d1001 | Native USB Serial/JTAG | Default |
 
 The Target firmware profile explicitly selects `config_transport`. On reSpeaker Lite the USB driver receives commands while the existing primary UART console remains available. The application UART uses the console rate selected by ESP-IDF. Native USB
 declares a nominal 115200 baud. The programming rate is a separate Target
 firmware setting. Verify new board bindings against the Device knowledge and
-actual wired interface. The XIAO and reSpeaker bindings use the documented
-native USB console. For E1001 and E1002 the vendor schematics connect the
+actual wired interface. The XIAO, reSpeaker and reTerminal D1001 bindings use the documented
+native USB console. D1001 follows Seeed's factory `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` selection and the USB Type-C connector in the getting-started guide. For E1001 and E1002 the vendor schematics connect the
 USB-to-UART bridge to the ESP. The Watcher exposes two serial interfaces;
 choose the ESP endpoint on the bottom connector.
 

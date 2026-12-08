@@ -25,6 +25,14 @@
       "toolchain": "unknown"
     },
     {
+      "chip": "esp32p4",
+      "device": "reterminal-d1001",
+      "id": "esp-idf/reterminal-d1001",
+      "platform": "esp-idf",
+      "runner": "ubuntu-latest",
+      "toolchain": "6.0.2"
+    },
+    {
       "chip": "esp32s3",
       "device": "reterminal-e1001",
       "id": "esp-idf/reterminal-e1001",

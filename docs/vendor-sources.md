@@ -14,6 +14,10 @@ Generated references. Read primary sources before relying on facts.
 
 [Authoritative sources and notes](../devices/reterminal/AGENTS.md#sources)
 
+## reTerminal D1001
+
+[Authoritative sources and notes](../devices/reterminal-d1001/AGENTS.md#sources)
+
 ## reTerminal E1001
 
 [Authoritative sources and notes](../devices/reterminal-e1001/AGENTS.md#sources)

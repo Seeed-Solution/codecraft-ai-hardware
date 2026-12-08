@@ -22,6 +22,12 @@ Linux peripheral overlay and input, LED, buzzer, sensor and GPIO demos.
 
 Use the listed standalone examples as the supported development entry points.
 
+## [reTerminal D1001](reterminal-d1001/AGENTS.md)
+
+ESP32-P4 touch display terminal with an onboard ESP32-C6, camera, audio, microSD and optional Mini-PCIe cellular expansion. The registered Target builds one button example. Other peripherals are documented and are not native interfaces.
+
+Use `button_hello` as the supported development entry point. It logs GPIO 3 on the USB Serial/JTAG console. Display, touch, camera, audio, storage, wireless and cellular behavior stay in the notes below until a native interface exists.
+
 ## [reTerminal E1001](reterminal-e1001/AGENTS.md)
 
 Monochrome e-paper with keys, environmental sensing, power, RTC and storage.

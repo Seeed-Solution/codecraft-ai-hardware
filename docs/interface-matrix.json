@@ -543,6 +543,21 @@
       "verification": "unknown"
     },
     {
+      "configuration": {},
+      "interface": "input",
+      "operations": {
+        "read": {
+          "reason": "Returns the latest debounced sample of GPIO 3. True while the pin is high.",
+          "source": "devices/reterminal-d1001/targets/bsp/include/bsp_button.h",
+          "supported": true,
+          "symbol": "bsp_button_pressed"
+        }
+      },
+      "resources": {},
+      "target": "esp-idf/reterminal-d1001",
+      "verification": "unknown"
+    },
+    {
       "configuration": {
         "channels": {
           "description": "PCM channels",
