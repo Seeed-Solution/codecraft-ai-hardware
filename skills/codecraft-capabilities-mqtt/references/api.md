@@ -8,7 +8,16 @@ gadgets/v1/<org_id>/<device_eui>/{uplink|downlink}/<business>
 
 `gadgets`, `v1`, `<org_id>`, `<device_eui>`, and the direction each occupy one level. Business after the direction may be empty or may contain more levels. The planner in `scripts/plan.py` is the executable binding. It does not open a network connection.
 
-Broker host, port, and TLS are not specified. Leave them unknown.
+## Endpoints
+
+| Transport | Endpoint | Notes |
+| --- | --- | --- |
+| MQTTS | `mqtts://codecraft-gadgets-broker.seeed.cc:8883` | MQTT over TLS on a single TCP connection |
+| WSS | `wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt` | MQTT over TLS WebSocket; path `/mqtt` is required |
+
+Both ports belong to the same host and both refuse unauthenticated access, which places the authentication boundary at the broker rather than at the transport. Authenticated acceptance on either port was not exercised, because this repository holds no credentials: 8883 refuses an anonymous CONNECT with `not authorised`, and 8084 completes the WebSocket upgrade and then returns CONNACK code 5. One credential set therefore is expected to work on both, but that has not been measured. Only 8883 is a bare MQTT listener; 8084 speaks WebSocket framing, so an MQTT client must be configured for WebSocket transport rather than dialing it as plain MQTT over TLS.
+
+The server certificate is issued to `*.seeed.cc` by GoDaddy TLS Intermediate CA DV - R1v1 and expires on 2027-05-12. Standard CA verification succeeds, so no insecure-verification flag is needed. These endpoints were verified by live connection on 2026-12-09; broker quotas, maximum concurrent sessions, session expiry, and retained-message behaviour were not measured.
 
 ## Identity
 

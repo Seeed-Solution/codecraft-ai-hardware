@@ -1,4 +1,4 @@
 interface:
   display_name: "CodeCraft MQTT"
   short_description: "Plan Gadgets MQTT topics and client identity"
-  default_prompt: "Use $codecraft-capabilities-mqtt to plan a device or user MQTT client identity and topic. Look up organization and device credentials in https://github.com/Seeed-Solution/sensecraft-cli; do not invent a broker address or pass a password."
+  default_prompt: "Use $codecraft-capabilities-mqtt to plan a device or user MQTT client identity and topic. Connect to the documented endpoints mqtts://codecraft-gadgets-broker.seeed.cc:8883 or wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt; look up organization and device credentials in https://github.com/Seeed-Solution/sensecraft-cli and never pass a password."

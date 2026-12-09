@@ -2,7 +2,7 @@
 name: codecraft-capabilities-mqtt
 description: Plan Gadgets MQTT client identity, topics, and subscribe filters for a device or user. Use when preparing an uplink or downlink connection to the Gadgets MQTT broker. Credential commands stay in sensecraft-cli; this skill does not operate that CLI or open a broker connection.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   api-version: "v1"
 ---
 
@@ -10,7 +10,18 @@ metadata:
 
 Use this skill to build a client identity and a topic for one device or one user. The planner runs locally. It does not connect to a broker, publish a message, or accept a password.
 
-Broker host, port, and TLS are unknown. Do not invent them.
+## Broker endpoints
+
+The Gadgets MQTT broker is hosted at `codecraft-gadgets-broker.seeed.cc`. Two transports are available and both require authentication:
+
+| Transport | URL | Use |
+| --- | --- | --- |
+| MQTTS over TLS | `mqtts://codecraft-gadgets-broker.seeed.cc:8883` | Native MQTT clients on devices and hosts |
+| WSS | `wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt` | Browser and restricted-network clients |
+
+Port 8883 carries MQTT over TLS directly. Port 8084 carries MQTT over a TLS WebSocket, and the WebSocket path is `/mqtt`; a handshake against `/` or an absent path does not reach the MQTT layer. The certificate is issued for `*.seeed.cc` by GoDaddy and is valid through 2027-05-12, so ordinary CA verification succeeds.
+
+Neither endpoint accepts anonymous connections. An unauthenticated attempt on 8883 is refused with `not authorised`, and 8084 completes the WebSocket upgrade but returns CONNACK code 5. Use the `client_id`, `username`, and password this planner selects; authenticated acceptance was not exercised here because the repository holds no credentials. These endpoints were confirmed by live connection tests on 2026-12-09; they are not inferred from a naming convention. Broker capacity, quota, session-expiry, and retained-message behaviour remain unconfirmed.
 
 ## Credentials
 

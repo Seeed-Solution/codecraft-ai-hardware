@@ -44,7 +44,7 @@
   "errors": {
     "invalid_input": "The planner rejects a topic, identity, or QoS before emitting a plan.",
     "provider_failure": "Nonzero exit means no plan was produced. Do not retry by changing identity.",
-    "unknown": "Broker host, port, TLS, or credential availability is unconfirmed.",
+    "unknown": "Broker quota, maximum concurrent sessions, session expiry, and retained-message behaviour are unconfirmed.",
     "unsupported": "Operation or combination is not supported by the selected Skill."
   },
   "estimates": {
@@ -58,7 +58,7 @@
   "id": "codecraft-capabilities-mqtt",
   "limitations": [
     "Plans a client identity and one topic locally. It does not connect, publish, or subscribe.",
-    "Broker host, port, and TLS are unknown.",
+    "Broker endpoints are documented; broker quota, session limits, and retained-message behaviour are not.",
     "Passwords are not accepted. device_key and the saved Access Key are retrieved with sensecraft-cli.",
     "A device client ID is fixed. A user client ID receives a new six-digit suffix on every plan.",
     "The 1MB packet limit is stated and not measured, because the planner accepts no payload.",
@@ -238,5 +238,5 @@
     "secret_values_allowed": false
   },
   "schema_version": 2,
-  "version": "3.0.0"
+  "version": "3.1.0"
 }

@@ -145,7 +145,10 @@ Current cloud packages provide LLM, ASR, TTS, image generation and MQTT
 connection planning. Each owns its contract, API reference and package-local
 client. Native-only projects exclude these packages; explicit selection adds a
 complete pinned package. The MQTT package plans a topic and client identity. It
-does not open a broker connection. Broker host, port and TLS remain unknown.
+does not open a broker connection. The broker itself is published at
+`mqtts://codecraft-gadgets-broker.seeed.cc:8883` and
+`wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt`; the package documents those
+endpoints but does not test a live session.
 Local/edge providers remain future work.
 
 The external SenseCraft CLI handles platform resources and account authentication.
