@@ -1,6 +1,6 @@
 # Realtime ASR / STT v1
 
-For MCU/Linux clients, implement the public session and WebSocket protocol below using the device networking stack. The Python environment in the next section is only for the optional workstation client.
+Default on-device speech-recognition path. For MCU/Linux clients, implement the public session and WebSocket protocol below using the device networking stack: HTTPS create, then same-origin WSS audio. Do not replace this with HTTPS multipart `POST /deviceapi/ai-services/v1/audio/transcriptions`. The Python environment in the next section is only for the optional workstation client.
 
 ## Running the client
 

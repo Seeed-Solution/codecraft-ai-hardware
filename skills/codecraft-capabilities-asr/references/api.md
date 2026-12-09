@@ -1,6 +1,6 @@
 # CodeCraft File Transcription API v1
 
-This reference covers complete WAV uploads. For realtime ASR, use the separate [session and WebSocket protocol](realtime.md). Do not automatically invoke both modes.
+This reference covers complete WAV uploads on a workstation or other host that already holds a finished recording. For MCU/Linux live microphone recognition, implement the [realtime session and WebSocket protocol](realtime.md) instead of this HTTPS multipart endpoint. Do not automatically invoke both modes.
 
 ## Request and result
 

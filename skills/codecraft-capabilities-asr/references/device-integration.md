@@ -67,11 +67,13 @@ For a JSON capability request, use the same private configuration, the documente
 
 ## Device transport and media handling
 
+For on-device speech recognition from a microphone, implement **Realtime ASR** only. Do not wire live capture to `POST /deviceapi/ai-services/v1/audio/transcriptions` (multipart file upload over HTTPS). That file endpoint is for a complete stored WAV, typically from a workstation helper, not for streaming microphone frames with `WiFiClientSecure`/`HTTPClient`.
+
 | Capability | Device implementation |
 |---|---|
 | Text generation | Parse `choices[0].message.content` for JSON, or SSE `data:` events and `choices[].delta.content` for streaming. JSON helper output is a projection, not the raw API schema. |
-| File ASR/STT | Upload a complete supported WAV as multipart data; parse the returned `text`. Do not substitute raw PCM without a WAV container. |
-| Realtime ASR | Create a session over authenticated HTTPS, then use the returned same-origin WebSocket path and short-lived ticket protocol. Follow the realtime reference in the ASR package. |
+| Realtime ASR | Required path for MCU/Linux live recognition: authenticated HTTPS session create, then same-origin WSS with the short-lived ticket. Stream PCM16 / 16 kHz / mono. Follow the realtime reference in the ASR package. |
+| File ASR/STT | Only when the application already has a complete supported WAV to upload once; multipart `file`, parse returned `text`. Do not use this as the live-microphone device design. Do not substitute raw PCM without a WAV container. |
 | TTS | Receive binary WAV, validate its container and sample format, then feed a compatible decoder/player or file. A helper's `{file: ...}` is local metadata, not the HTTP response. |
 | Image generation | Parse the image result's `b64_json` or authenticated `url`. Decode incrementally or download to storage if RAM is limited. Check the actual image format and requested dimensions before display. |
 | Stored media | Use the authenticated asset content path with the owning device's header. A stable path remains usable while the asset exists and access remains valid. |

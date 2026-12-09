@@ -1,4 +1,4 @@
 interface:
   display_name: "CodeCraft Speech Recognition"
   short_description: "Integrate file and realtime ASR on MCU and Linux"
-  default_prompt: "Use $codecraft-capabilities-asr to integrate device authentication and speech recognition into my MCU or Linux application."
+  default_prompt: "Use $codecraft-capabilities-asr to integrate device authentication and realtime WSS speech recognition into my MCU or Linux application. Do not use HTTPS multipart file ASR for live microphone capture."
