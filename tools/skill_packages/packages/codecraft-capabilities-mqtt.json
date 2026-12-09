@@ -1,0 +1,30 @@
+{
+  "api_version": "v1",
+  "contract_version": "3.0.0",
+  "files": {
+    "SKILL.md": "082c735cd11a3180321ac66cd96463b11cecb1ad4ed6fd05753896a1cf999da0",
+    "agents/openai.yaml": "687583962e92ffa12c364b03e5757541dff6601cf90b6bb1e9bcb961246f8bb0",
+    "contract.json": "9853548a06e5d1a487bddb5f66669f1b8c697e9da0fcf2c535102b6b6823cf53",
+    "references/api.md": "ae200daa12900cf19752546040c59da8e2f46099e0a98d0b20b2f6155d5f1667",
+    "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
+    "scripts/plan.py": "db5811cc686e90c08ea0c88bfe00f33002370da30fe690a116f155d2bd49fcbc"
+  },
+  "id": "codecraft-capabilities-mqtt",
+  "policy_version": "2.0.0",
+  "schema_version": 1,
+  "source": {
+    "commit": "b5694d6d6ea7818cc1b5e2c485e52e352a82549d",
+    "dirty": false,
+    "import_manifest": "tools/skill_packages/import.json",
+    "note": "Authored in codecraft-ai-hardware. import.json remains the inference-package import and is not an upstream snapshot of this skill.",
+    "paths": [
+      "skills/codecraft-capabilities-mqtt/SKILL.md",
+      "skills/codecraft-capabilities-mqtt/contract.json",
+      "skills/codecraft-capabilities-mqtt/references/api.md",
+      "skills/codecraft-capabilities-mqtt/scripts/plan.py"
+    ],
+    "repository": "codecraft-ai-hardware",
+    "snapshot_date": "2026-12-09"
+  },
+  "version": "1.0.0"
+}

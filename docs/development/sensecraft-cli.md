@@ -42,7 +42,9 @@ Read that entry before a SenseCraft task, then its product-specific reference. A
 
 Use the selected version's `--help` and the official Skill for arguments, authentication and result handling. Keep credentials in the external tool's supported configuration location, outside source, project profiles and locks. Native board builds, source facts, toolchain selection and physical acceptance remain governed by the hardware repository. Platform upload advice is not proof of hardware compatibility, a successful build or a physical flash.
 
-The verified command list does not contain replacements for the CodeCraft LLM, ASR, TTS or image-generation APIs. In particular, `image --help` describes a prompt for the Agent to write SVG, not the existing inference service. The four current CodeCraft client Skills and their package-owned contracts therefore remain separate. Introducing this platform tool does not register a synthetic service implementation or claim those APIs have migrated.
+The verified command list does not contain replacements for the CodeCraft LLM, ASR, TTS or image-generation APIs. In particular, `image --help` describes a prompt for the Agent to write SVG, not the existing inference service. Those CodeCraft client Skills and their package-owned contracts therefore remain separate. Introducing this platform tool does not register a synthetic service implementation or claim those APIs have migrated.
+
+MQTT connection planning lives in `codecraft-capabilities-mqtt`. That Skill does not call this CLI. The active organization ID, device EUI, `device_key` and saved Access Key are obtained with the official SenseCraft CLI. Command syntax, authentication and response fields are documented in [sensecraft-cli](https://github.com/Seeed-Solution/sensecraft-cli). This repository does not copy those commands. The user password is the saved Access Key, not `key_id`. The device password is `device_key`, not the devkit `token`.
 
 ## CodeCraft Device API onboarding
 

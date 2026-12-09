@@ -141,10 +141,12 @@ Development workflows cover ideation, discovery, setup, development, build,
 validation, device testing and debugging. The standalone reCamera SDK Skill does
 not establish a registered reCamera Device/Target.
 
-Current cloud packages provide LLM, ASR, TTS and image generation. Each owns its
-contract, API reference and package-local client. Native-only projects exclude
-these packages; explicit selection adds a complete pinned package. MQTT and
-local/edge providers remain future work, not available bindings.
+Current cloud packages provide LLM, ASR, TTS, image generation and MQTT
+connection planning. Each owns its contract, API reference and package-local
+client. Native-only projects exclude these packages; explicit selection adds a
+complete pinned package. The MQTT package plans a topic and client identity. It
+does not open a broker connection. Broker host, port and TLS remain unknown.
+Local/edge providers remain future work.
 
 The external SenseCraft CLI handles platform resources and account authentication.
 The verified integration does not replace the existing inference APIs. Device
@@ -209,7 +211,7 @@ See [evidence compatibility](../development/rust-cli.md#evidence-compatibility).
 | Device facts and indexes | Implemented; root rules remain authored |
 | Context and discovery | Device/Target/Skill workflows implemented; simulator discovery absent |
 | Platforms and reproducible projects | Three stacks and schema 4 project lifecycle implemented |
-| MQTT and ASR pilot, then local/edge | ASR exists; MQTT and local/edge remain pending |
+| MQTT and ASR pilot, then local/edge | ASR and the MQTT connection planner exist; broker endpoint and local/edge remain pending |
 | Simulator verification loop | Pending first registered simulator |
 | Creation and publishing loop | Local artifacts and external routing exist; no claim of live platform E2E acceptance |
 | Source-bound support status | Current graph/CLI-bound evidence is integrated; historical records stay archival |

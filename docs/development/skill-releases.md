@@ -89,7 +89,7 @@ codecraft maintenance skill-release apply --candidate /work/skill-candidate --re
 check stages the candidate in a temporary repository with the exact declared
 validation inputs. It checks complete pinned package inventories and CLI flags,
 shared-helper equality, 16 offline protocol cases, seven onboarding/authentication
-cases, six realtime cases and the thirteen current direct-client conformance
+cases, six realtime cases and the sixteen current direct-client conformance
 functions. Activate the host test environment from [testing.md](testing.md) first;
 the optional client dependency pins are required by these suites.
 Each client runs alone against a loopback

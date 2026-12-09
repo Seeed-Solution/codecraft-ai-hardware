@@ -41,6 +41,17 @@
     {
       "api_version": "v1",
       "contract_version": "3.0.0",
+      "id": "codecraft-capabilities-mqtt",
+      "operations": [
+        "plan"
+      ],
+      "policy_version": "2.0.0",
+      "route": "skills/codecraft-capabilities-mqtt/SKILL.md",
+      "version": "1.0.0"
+    },
+    {
+      "api_version": "v1",
+      "contract_version": "3.0.0",
       "id": "codecraft-capabilities-tts",
       "operations": [
         "speak"

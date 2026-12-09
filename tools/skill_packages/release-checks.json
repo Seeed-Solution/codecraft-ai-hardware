@@ -40,6 +40,17 @@
       "test_service_token_default_and_caller_override_reach_the_isolated_client"
     ]
   },
+  "codecraft-capabilities-mqtt": {
+    "operations": [
+      "plan"
+    ],
+    "path": "tests/skills/codecraft-capabilities-mqtt/test_contract.py",
+    "tests": [
+      "test_device_and_user_plans_match_topic_rules",
+      "test_wildcards_are_limited_to_subscribe_filters",
+      "test_rejects_invalid_topics_before_any_network"
+    ]
+  },
   "codecraft-capabilities-tts": {
     "operations": [
       "speak"

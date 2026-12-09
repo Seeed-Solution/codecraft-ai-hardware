@@ -68,17 +68,21 @@ prerequisites or unknown constrained resources block that selection. These are
 declarations, not live service probes. Hardware integration remains unknown.
 
 Each operation declares its own pinned entrypoint and explicit subcommand array.
-Public API bindings contain only the method/path and fixed service routing;
-model, provider and voice selection are absent. ASR includes file transcription,
+Public API bindings for inference skills contain only the method/path and fixed
+service routing; model, provider and voice selection are absent. The MQTT skill
+uses protocol `mqtt`, Broker authorization and topic-fixed routing. Its
+operation binding is the topic template, and it does not declare a Device API
+route. ASR includes file transcription,
 realtime streaming, status and explicit same-key recovery. The recovery operation
 can reserve quota if the original request never arrived; it is not a read-only probe.
 Native integration guidance and the C authentication helper do not establish
 board firmware support. Optional Python requirements apply to workstation helpers.
 
-All eight operations are tested through actual isolated clients against loopback
-fixtures, including default/override behavior, local/archived output, file bounds,
-SSE DONE and finish status, realtime pacing/recovery, retained partial output and
-nonzero failures. A schema/CLI mapping is
+The eight inference operations are tested through actual isolated clients against
+loopback fixtures, including default/override behavior, local/archived output,
+file bounds, SSE DONE and finish status, realtime pacing/recovery, retained
+partial output and nonzero failures. The MQTT plan operation is tested offline
+without a broker, a password, or a live credential. A schema/CLI mapping is
 maintenance metadata, not another production invocation engine. Content checks
 remain in the client; offline results are not measured billing or live acceptance.
 

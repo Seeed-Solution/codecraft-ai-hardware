@@ -1,0 +1,242 @@
+{
+  "api": {
+    "authorization": "Broker",
+    "operations": {
+      "plan": {
+        "topic": "gadgets/v1/<org_id>/<device_eui>/{uplink|downlink}/<business>"
+      }
+    },
+    "protocol": "mqtt",
+    "routing": "topic-fixed",
+    "version": "v1"
+  },
+  "client": {
+    "operations": {
+      "plan": {
+        "arguments": {
+          "business": "--business",
+          "device_eui": "--device-eui",
+          "direction": "--direction",
+          "org_id": "--org-id",
+          "qos": "--qos",
+          "role": "--role"
+        },
+        "command": [],
+        "entrypoint": "scripts/plan.py",
+        "fixed_arguments": [],
+        "options": {}
+      }
+    },
+    "python_minimum": "3.10"
+  },
+  "configuration": {
+    "additionalProperties": false,
+    "description": "Connection planning has no caller configuration or service default.",
+    "properties": {},
+    "required": [],
+    "type": "object"
+  },
+  "consumer": "cloud-skill",
+  "description": {
+    "en": "Gadgets MQTT connection planning",
+    "zh_CN": "Gadgets MQTT 连接参数规划"
+  },
+  "errors": {
+    "invalid_input": "The planner rejects a topic, identity, or QoS before emitting a plan.",
+    "provider_failure": "Nonzero exit means no plan was produced. Do not retry by changing identity.",
+    "unknown": "Broker host, port, TLS, or credential availability is unconfirmed.",
+    "unsupported": "Operation or combination is not supported by the selected Skill."
+  },
+  "estimates": {
+    "memory_bytes": null,
+    "storage_bytes": null
+  },
+  "execution": {
+    "device_integration": "unknown",
+    "execution": "agent-host"
+  },
+  "id": "codecraft-capabilities-mqtt",
+  "limitations": [
+    "Plans a client identity and one topic locally. It does not connect, publish, or subscribe.",
+    "Broker host, port, and TLS are unknown.",
+    "Passwords are not accepted. device_key and the saved Access Key are retrieved with sensecraft-cli.",
+    "A device client ID is fixed. A user client ID receives a new six-digit suffix on every plan.",
+    "The 1MB packet limit is stated and not measured, because the planner accepts no payload.",
+    "Host planning does not establish device firmware or live broker support."
+  ],
+  "limits": {
+    "automatic_retry": false,
+    "maximum_packet_bytes": 1048576,
+    "maximum_topic_bytes": 65535,
+    "maximum_topic_levels": 128,
+    "qos_values": [
+      0,
+      1
+    ]
+  },
+  "operations": {
+    "plan": {
+      "input": {
+        "additionalProperties": false,
+        "description": "Role, organization, device, direction, business path, and QoS.",
+        "properties": {
+          "business": {
+            "description": "Levels after the direction. Empty when the topic ends at the direction. Subscribe filters may use whole-level + and a final #.",
+            "type": "string"
+          },
+          "device_eui": {
+            "description": "16 uppercase hexadecimal EUI, or + when a user subscribes across devices.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "direction": {
+            "description": "uplink or downlink.",
+            "enum": [
+              "uplink",
+              "downlink"
+            ],
+            "type": "string"
+          },
+          "org_id": {
+            "description": "Active organization ID. One topic level, without wildcards.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "qos": {
+            "description": "MQTT QoS. Only 0 or 1.",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "description": "device publishes uplink and subscribes downlink. user publishes downlink and subscribes uplink.",
+            "enum": [
+              "device",
+              "user"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "org_id",
+          "device_eui",
+          "direction",
+          "business",
+          "qos"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "description": "Local connection plan. The password value is omitted.",
+        "properties": {
+          "client_id": {
+            "description": "MQTT Client ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "credential_reference": {
+            "description": "SenseCraft CLI project that documents credential commands.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "password_source": {
+            "description": "Which external secret the caller supplies.",
+            "enum": [
+              "device_key",
+              "access_key"
+            ],
+            "type": "string"
+          },
+          "protocol": {
+            "description": "Fixed protocol label.",
+            "enum": [
+              "mqtt"
+            ],
+            "type": "string"
+          },
+          "qos": {
+            "description": "Accepted QoS.",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "topic": {
+            "description": "Publish topic or subscribe filter.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "topic_use": {
+            "description": "Whether this role publishes or subscribes the direction.",
+            "enum": [
+              "publish",
+              "subscribe"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "MQTT Username.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "username",
+          "password_source",
+          "topic",
+          "topic_use",
+          "qos",
+          "protocol",
+          "credential_reference"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "policy": {
+    "billing": {
+      "amount": null,
+      "basis": null,
+      "status": "unknown",
+      "unit": null
+    },
+    "configuration": {},
+    "defaults": {},
+    "limits": {},
+    "operations": {
+      "plan": {
+        "input": {},
+        "output": {}
+      }
+    },
+    "schema_version": 1,
+    "sources": [
+      "references/api.md",
+      "scripts/plan.py"
+    ],
+    "version": "2.0.0"
+  },
+  "prerequisites": {
+    "environment_refs": [],
+    "loopback_http": false,
+    "network": false,
+    "privacy": "no external data",
+    "secret_refs": [],
+    "tls": false
+  },
+  "resources": {
+    "memory_bytes": "Agent-host working memory; broker bounds unknown.",
+    "storage_bytes": "No local output file; broker storage unknown."
+  },
+  "risk": {
+    "automatic_retry": false,
+    "billable": false,
+    "device_write": false,
+    "network": false,
+    "secret_values_allowed": false
+  },
+  "schema_version": 2,
+  "version": "3.0.0"
+}

@@ -9,7 +9,7 @@ platforms/. Read [Skill rules](AGENTS.md) and [contract ownership](../docs/archi
 | Category | Package names | Purpose |
 | --- | --- | --- |
 | Development workflows | `codecraft-development-*` | Discover, develop, configure, build, debug and validate hardware applications |
-| Cloud capabilities | `codecraft-capabilities-*` | ASR, TTS, text generation and image generation through the CodeCraft Device API |
+| Cloud capabilities | `codecraft-capabilities-*` | ASR, TTS, text generation, image generation, and MQTT connection planning |
 
 Each Skill is a direct child directory with its own SKILL.md. Copy one complete
 Skill directory to install it. Repository tooling lives in
@@ -72,19 +72,24 @@ not require it, and installation never authorizes a platform operation.
 | [codecraft-capabilities-asr](codecraft-capabilities-asr/SKILL.md) | WAV transcription, realtime ASR/STT, status and recovery |
 | [codecraft-capabilities-tts](codecraft-capabilities-tts/SKILL.md) | WAV synthesis and optional archival |
 | [codecraft-capabilities-image-generation](codecraft-capabilities-image-generation/SKILL.md) | Configurable image dimensions and optional archival |
+| [codecraft-capabilities-mqtt](codecraft-capabilities-mqtt/SKILL.md) | Local MQTT client identity and topic planning |
 
-Each package contains contract.json, SKILL.md, public API/onboarding/native
+Inference packages contain contract.json, SKILL.md, public API/onboarding/native
 integration references, a portable C authentication header, Agent metadata and
-package-local scripts. Copy the complete directory for independent use. MCU/Linux
-integration uses the device networking stack; Python and SenseCraft CLI are
-workstation tools, not firmware dependencies. Optional helpers use Python 3.10+;
+package-local scripts. The MQTT package plans a client identity and topic locally.
+It does not open a broker connection. Organization ID, device EUI, `device_key`,
+and Access Key commands are documented by
+[sensecraft-cli](https://github.com/Seeed-Solution/sensecraft-cli); this
+repository does not copy those commands. Copy the complete directory for
+independent use. Inference integration uses the device networking stack; Python
+and SenseCraft CLI are workstation tools, not firmware dependencies. Optional helpers use Python 3.10+;
 realtime streaming needs websockets==15.0.1, and image decoding needs Python
 3.11+ with Pillow==13.0.0. Follow each package's environment setup. No hardware
 catalog, sibling package or repository CLI is required. Read its contract and API reference for exact limits,
 defaults, billing declarations and unknowns; the [generated inventory](../docs/skill-inventory.json)
 provides IDs, operations and separate versions.
 
-Each package's onboarding reference explains API-origin lookup, EUI/DeviceKey
+Each inference package's onboarding reference explains API-origin lookup, EUI/DeviceKey
 retrieval, private import and access checking; see the
 [LLM onboarding reference](codecraft-capabilities-llm/references/onboarding.md) for the common
 flow. Reuse existing configuration. The documented CLI release does not export a

@@ -44,9 +44,9 @@ retains historical results. No past result or evidence is rewritten.
 
 - [ ] A12: Select and implement one real user-project simulator scenario; document
   production-code reuse, unsupported behavior and separate simulation evidence.
-- [ ] A13: Add a real MQTT Skill when a service contract is available; validate
-  offline with synthetic credentials. Local/edge capability work requires an
-  attributable model and actual executable binding.
+- [ ] A13: The MQTT connection planner Skill and its offline contract checks are
+  present. Broker host, port and TLS remain unknown. Local/edge capability work
+  requires an attributable model and actual executable binding.
 - [ ] A14: Complete revision-specific physical acceptance and authorized external
   platform E2E separately. Assign actual owners and record observed results.
 

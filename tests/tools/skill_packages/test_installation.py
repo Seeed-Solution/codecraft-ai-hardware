@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def test_cloud_helpers_match_the_maintained_source():
     source = (ROOT/'skills/codecraft-capabilities-llm/scripts/device_api.py').read_bytes()
-    for package in ('codecraft-capabilities-llm','codecraft-capabilities-asr','codecraft-capabilities-tts','codecraft-capabilities-image-generation'):
+    for package in ('codecraft-capabilities-llm','codecraft-capabilities-asr','codecraft-capabilities-tts','codecraft-capabilities-image-generation','codecraft-capabilities-mqtt'):
         assert (ROOT/'skills'/package/'scripts/device_api.py').read_bytes() == source, package
 
 
