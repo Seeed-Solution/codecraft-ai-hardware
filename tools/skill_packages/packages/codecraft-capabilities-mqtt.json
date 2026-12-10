@@ -1,11 +1,11 @@
 {
   "api_version": "v1",
-  "contract_version": "3.1.0",
+  "contract_version": "3.2.0",
   "files": {
-    "SKILL.md": "85865c5e7ef2e16a3a2d6128099dba5cb7b917fec00530849a21bb30f486b73f",
+    "SKILL.md": "b7ca681e3075c7c869265427cae6a57d65eb35fad43838970977a77f8ba75028",
     "agents/openai.yaml": "4a59a06e1983ff247627c3f45e442c67dcfc95a05e83dbc285bbda99f9ef9434",
-    "contract.json": "452bdc1f515a7273efe1b7917bed3149fd2860ad4e8b1f51b3e55b54b21c4981",
-    "references/api.md": "873d4be244fe84d16a4420853ba6c1886a7488a570f0f442666005268edaf93e",
+    "contract.json": "aed9fee45e2e2f3a42c617cc87b08b811a7e12a39f5be846ae2693e572f8f8f2",
+    "references/api.md": "06eca9835636ee475a1043f036bde421eb905633bfa6b93b58d1b4717d65f391",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
     "scripts/plan.py": "db5811cc686e90c08ea0c88bfe00f33002370da30fe690a116f155d2bd49fcbc"
   },
@@ -26,5 +26,5 @@
     "repository": "codecraft-ai-hardware",
     "snapshot_date": "2026-12-09"
   },
-  "version": "1.0.1"
+  "version": "1.0.2"
 }

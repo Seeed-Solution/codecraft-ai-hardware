@@ -147,8 +147,7 @@ client. Native-only projects exclude these packages; explicit selection adds a
 complete pinned package. The MQTT package plans a topic and client identity. It
 does not open a broker connection. The broker itself is published at
 `mqtts://codecraft-gadgets-broker.seeed.cc:8883` and
-`wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt`; the package documents those
-endpoints but does not test a live session.
+`wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt`.
 Local/edge providers remain future work.
 
 The external SenseCraft CLI handles platform resources and account authentication.

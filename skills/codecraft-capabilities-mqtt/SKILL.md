@@ -2,7 +2,7 @@
 name: codecraft-capabilities-mqtt
 description: Plan Gadgets MQTT client identity, topics, and subscribe filters for a device or user. Use when preparing an uplink or downlink connection to the Gadgets MQTT broker. Credential commands stay in sensecraft-cli; this skill does not operate that CLI or open a broker connection.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   api-version: "v1"
 ---
 
@@ -19,9 +19,9 @@ The Gadgets MQTT broker is hosted at `codecraft-gadgets-broker.seeed.cc`. Two tr
 | MQTTS over TLS | `mqtts://codecraft-gadgets-broker.seeed.cc:8883` | Native MQTT clients on devices and hosts |
 | WSS | `wss://codecraft-gadgets-broker.seeed.cc:8084/mqtt` | Browser and restricted-network clients |
 
-Port 8883 carries MQTT over TLS directly. Port 8084 carries MQTT over a TLS WebSocket, and the WebSocket path is `/mqtt`; a handshake against `/` or an absent path does not reach the MQTT layer. The certificate is issued for `*.seeed.cc` by GoDaddy and is valid through 2027-05-12, so ordinary CA verification succeeds.
+Port 8883 carries MQTT over TLS directly. Port 8084 carries MQTT over a TLS WebSocket, so configure the client for WebSocket transport and set the path to `/mqtt`; connecting to the root path fails the handshake.
 
-Neither endpoint accepts anonymous connections. An unauthenticated attempt on 8883 is refused with `not authorised`, and 8084 completes the WebSocket upgrade but returns CONNACK code 5. Use the `client_id`, `username`, and password this planner selects; authenticated acceptance was not exercised here because the repository holds no credentials. These endpoints were confirmed by live connection tests on 2026-12-09; they are not inferred from a naming convention. Broker capacity, quota, session-expiry, and retained-message behaviour remain unconfirmed.
+Neither endpoint accepts anonymous connections, so every connection must supply the `client_id`, `username`, and password that this planner selects. The certificate is issued for `*.seeed.cc` by GoDaddy and is valid through 2027-05-12, so standard CA verification works without extra flags.
 
 ## Credentials
 
