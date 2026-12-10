@@ -2,7 +2,7 @@
 name: codecraft-capabilities-ota
 description: Manage your own CodeCraft community OTA firmware (products, versions, staged rollout, upgrade events) with your CodeCraft Access ID and Access Key, and integrate device-side update check, download and reporting, including complete Arduino-ESP32 and ESP-IDF examples for ESP32-S3 and ESP32-S31. Includes board-specific Wio Terminal rpcWiFi notes. Use to publish or query firmware versions and upgrade logs; not for USB/serial flashing, internal products, or other users' firmware.
 metadata:
-  version: "1.2.2"
+  version: "1.3.0"
   api-version: "v1"
 ---
 
@@ -11,7 +11,7 @@ metadata:
 ## Roles
 
 - **Firmware owner (workstation or Agent):** creates community products, uploads and publishes versions, controls the rollout, and reads upgrade events for your own releases. Authenticated with the same Access ID and Access Key used for CodeCraft Hub. Use the helper below and the [owner API](references/api.md). The same account provisions each device's EUI/DeviceKey (end users do not need to sign in).
-- **Device (MCU or Linux):** checks for an update, downloads the image, verifies it and reports the result. Authenticated with the device's own EUI/DeviceKey. Read [device integration](references/device-integration.md); the helper script is not a device runtime.
+- **Device (MCU or Linux):** checks for an update, downloads the image, verifies it and reports the result. Authenticated with the device's own EUI/DeviceKey. Read [device integration](device-integration.md); the helper script is not a device runtime.
 
 Installing this skill grants no access. Run only the operations the user asked for. Publishing, promoting, yanking, rollout changes and deletions affect devices in the field: obtain the user's explicit approval for each of them, then add `--confirm`.
 
