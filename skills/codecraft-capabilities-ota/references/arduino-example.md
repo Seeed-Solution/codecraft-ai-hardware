@@ -4,7 +4,7 @@
 
 ## What it uses
 
-- The Arduino-ESP32 core's own OTA libraries: `HTTPUpdate` and `Update` for download and flashing, `NetworkClientSecure` for TLS with the core's built-in CA bundle, `Preferences` for the pending-update record. No other OTA library is needed.
+- The Arduino-ESP32 core's own OTA libraries: `HTTPClient` and `Update` for download and flashing, `SHA256Builder` for the digest, `NetworkClientSecure` for TLS with the core's built-in CA bundle, `Preferences` for the pending-update record. No other OTA library is needed.
 - `ArduinoJson` for the small JSON bodies of `/check` and `/reports`.
 - [device_auth.h](../assets/device_auth.h) (copied unchanged into the sketch folder) for the `Authorization: Device` header.
 
@@ -63,7 +63,7 @@ Flash the device once over serial with your normal Arduino upload. Later version
 |---|---|
 | Boot | Connects to Wi-Fi, sets the clock over NTP (TLS needs it), then calls `/check` after a few seconds and every `OTA_CHECK_INTERVAL_MS` (6 hours by default, plus-minus 10% jitter). Failures back off exponentially up to that interval. |
 | Offer | The offer is used only when its version is higher than `APP_VERSION`, the digest is 64 hexadecimal characters, the size fits the free slot and `content_url` is the expected path on the same origin. Nothing else from the server is trusted. |
-| Download | Core `HTTPUpdate` downloads without following redirects and passes the offered SHA-256 to `Update`; an image with a different digest is never activated. The authentication header is sent only to the configured origin. |
+| Download | Reads the image in 4 KB chunks into the inactive slot. A stalled read resumes with `Range: bytes=<offset>-` and backs off. Redirects are disabled. The stored length must equal `size_bytes` and the SHA-256 must match before the image is activated. The authentication header is sent only to the configured origin. |
 | Report | `download_ok` or `download_fail` is reported before rebooting; reports are best effort and never block the update. |
 | Confirm | After rebooting, the new image reports `apply_ok` and cancels the bootloader's rollback only once it has reached the service. If it never does, the core's rollback support returns the device to the previous image, and the old image reports `apply_fail` with `boot_version_mismatch`. |
 
@@ -71,7 +71,7 @@ Rollback depends on the core's precompiled bootloader being flashed over serial;
 
 ## Limits and notes
 
-- `HTTPUpdate` adds identification headers to the download request (the device's MAC addresses, chip size, running image digest and SDK version). They are not credentials, but they are sent to the configured origin on every update download.
+- The download sends `Authorization` only to the configured origin and does not follow redirects.
 - `useBuiltinCACertBundle()` links the Mozilla CA bundle (about 70 KB). Use `setCACert()` with one PEM if your origin needs a specific CA or you need the space.
 - Keep `DEVICE_KEY` out of source control and, in production, in protected storage rather than in the image. Do not print it or the generated header.
 - The check interval is a firmware choice. Releases are chosen per device by the service, so two devices may see different answers.

@@ -42,9 +42,9 @@ All paths start with `/deviceapi/ota-services/v1` on the device gateway. JSON re
 
 ## Download and verify
 
-`GET <content_url>` with the same Authorization header. A success body is the raw image (`application/octet-stream`) with `Content-Length` and `Cache-Control: private, no-store`, with no JSON envelope. Only a full GET is supported; there is no Range or resume support. A failure before the transfer starts uses the JSON envelope; HTTP 404 means this device is not eligible or the release was removed, so stop and check again later. Do not follow redirects.
+`GET <content_url>` with the same Authorization header. A success body is the raw image (`application/octet-stream`) with `Content-Length` and `Cache-Control: private, no-store`, with no JSON envelope. `Accept-Ranges: bytes`. Send `Range: bytes=<offset>-` to resume after a dropped connection: HTTP 200 is the whole image, HTTP 206 is the remaining bytes (`Content-Range` and `Content-Length` describe that slice), and HTTP 416 means the offset is past the end. A failure before the transfer starts uses the JSON envelope; HTTP 404 means this device is not eligible or the release was removed, so stop and check again later. Do not follow redirects.
 
-Write the image to the inactive slot or a temporary file, require that the received length equals `size_bytes`, compute SHA-256 while streaming and compare it with `sha256` before marking the image bootable. Treat early EOF, a mismatched length or a mismatched digest as a failed download. `GET /releases/{release_id}` returns the same fields as an update result, evaluated again for this device, so a device can re-validate before downloading (HTTP 404 when it is no longer eligible).
+Write the image to the inactive slot or a temporary file. On a stall or short read, open a new GET with `Range: bytes=<bytes already stored>-`, back off, and keep writing. Stop after repeated attempts that add no bytes. The stored length must equal `size_bytes` and the SHA-256 of the whole image must equal `sha256` before marking it bootable. `GET /releases/{release_id}` returns the same fields as an update result, evaluated again for this device, so a device can re-validate before downloading (HTTP 404 when it is no longer eligible).
 
 ## Report the outcome
 

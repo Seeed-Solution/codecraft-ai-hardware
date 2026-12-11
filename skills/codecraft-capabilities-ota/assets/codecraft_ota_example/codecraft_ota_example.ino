@@ -1,8 +1,8 @@
 // CodeCraft OTA client example for Arduino-ESP32 (ESP32-S3 and ESP32-S31).
 //
 // Flow: connect Wi-Fi -> sync clock -> report the result of the previous update
-// -> POST /check -> download with the core's HTTPUpdate (SHA-256 verified before
-// the new image is activated) -> POST /reports -> reboot. The new image is
+// -> POST /check -> download with HTTPClient (SHA-256 verified before
+// the new image is activated; a stall resumes with Range) -> POST /reports -> reboot. The new image is
 // confirmed only after it reaches the service again; with app rollback enabled
 // in the core, an unconfirmed image is rolled back by the bootloader.
 //
@@ -12,9 +12,10 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
-#include <HTTPUpdate.h>
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
+#include <SHA256Builder.h>
+#include <Update.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <esp_random.h>
@@ -29,6 +30,9 @@ static const char *kApiBase = "/deviceapi/ota-services/v1";
 static const char *kContentPrefix = "/deviceapi/ota-services/v1/releases/";
 static const size_t kMaxResponseBytes = 16384;  // upper bound for any JSON response body
 static const uint32_t kHttpTimeoutMs = 20000;
+static const uint32_t kDownloadTimeoutMs = 60000;  // one read; a stall resumes instead of aborting the image
+static const int kDownloadMaxMisses = 8;
+static const int kDownloadMaxResumes = 256;
 
 static char gAuthorization[CODECRAFT_AUTH_HEADER_SIZE];  // "Device <base64>"; never printed
 static Preferences gPrefs;
@@ -191,29 +195,85 @@ static void sendReport(const String &releaseId, const char *event, const String 
   if (!apiPost("/reports", request, data, filter, status)) Serial.printf("report %s failed (HTTP %d)\n", event, status);
 }
 
+// 200 is the whole image. 206 with Range: bytes=<offset>- is the remainder.
+static bool openContent(HTTPClient &http, NetworkClientSecure &client, const String &url, uint32_t offset, uint32_t size) {
+  if (!http.begin(client, url)) return false;
+  http.setReuse(false);
+  http.setTimeout(kDownloadTimeoutMs);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.addHeader("Authorization", gAuthorization);
+  if (offset > 0) http.addHeader("Range", "bytes=" + String(offset) + "-");
+  int status = http.GET();
+  int length = http.getSize();
+  bool ok = (offset == 0 && status == HTTP_CODE_OK && length == (int)size) ||
+            (offset > 0 && status == 206 && length == (int)(size - offset));
+  if (!ok) {
+    http.end();
+    return false;
+  }
+  return true;
+}
+
 static bool downloadAndInstall(const Offer &offer) {
   if (offer.size > ESP.getFreeSketchSpace()) {
     sendReport(offer.releaseId, "download_fail", "no_space");
     return false;
   }
-  NetworkClientSecure client;
-  prepareTls(client);
-  HTTPClient http;
-  if (!http.begin(client, String(CODECRAFT_API_ORIGIN) + offer.contentUrl)) return false;
-  http.setTimeout(kHttpTimeoutMs);
-  http.addHeader("Authorization", gAuthorization);
-  httpUpdate.rebootOnUpdate(false);                                      // report before rebooting
-  httpUpdate.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);         // content is served from the same origin
-  httpUpdate.setSHA256sum(offer.sha256);                                 // image is rejected unless the digest matches
-  t_httpUpdate_return result = httpUpdate.update(http, APP_VERSION);
-  int error = httpUpdate.getLastError();
-  http.end();
-  if (result != HTTP_UPDATE_OK) {
-    Serial.printf("download failed (code %d): %s\n", error, httpUpdate.getLastErrorString().c_str());
-    sendReport(offer.releaseId, "download_fail", "err_" + String(error));
+  if (!Update.begin(offer.size)) {
+    sendReport(offer.releaseId, "download_fail", "ota_begin");
     return false;
   }
-  // The image is written and verified; remember it so the next boot can report apply_ok.
+  SHA256Builder sha;
+  sha.begin();
+  uint8_t buf[4096];
+  uint32_t total = 0;
+  int misses = 0;
+  int resumes = 0;
+  while (total < offer.size && misses < kDownloadMaxMisses && resumes < kDownloadMaxResumes) {
+    NetworkClientSecure client;
+    prepareTls(client);
+    HTTPClient http;
+    if (!openContent(http, client, String(CODECRAFT_API_ORIGIN) + offer.contentUrl, total, offer.size)) {
+      misses++;
+      resumes++;
+      delay(1000u << min(misses, 4));
+      continue;
+    }
+    uint32_t mark = total;
+    Stream *stream = http.getStreamPtr();
+    while (total < offer.size) {
+      size_t want = offer.size - total;
+      if (want > sizeof(buf)) want = sizeof(buf);
+      size_t n = stream->readBytes(buf, want);
+      if (n == 0) break;  // timeout or disconnect: resume from total
+      if (Update.write(buf, n) != n) {
+        http.end();
+        Update.abort();
+        sendReport(offer.releaseId, "download_fail", "write");
+        return false;
+      }
+      sha.add(buf, n);
+      total += (uint32_t)n;
+    }
+    http.end();
+    resumes++;
+    if (total > mark) misses = 0;
+    else {
+      misses++;
+      delay(1000u << min(misses, 4));
+    }
+  }
+  sha.calculate();
+  if (total != offer.size || !sha.toString().equalsIgnoreCase(offer.sha256)) {
+    Update.abort();
+    sendReport(offer.releaseId, "download_fail", "verify");
+    return false;
+  }
+  if (!Update.end(true)) {  // checks the image, then sets the boot partition
+    Update.abort();
+    sendReport(offer.releaseId, "download_fail", "image_invalid");
+    return false;
+  }
   gPrefs.putString("rid", offer.releaseId);
   gPrefs.putString("ver", offer.version);
   sendReport(offer.releaseId, "download_ok", "");

@@ -56,7 +56,7 @@ Flash the first image once over serial (`idf.py -p PORT flash`, with the port su
 |---|---|
 | Boot | Starts Wi-Fi, syncs the clock over SNTP (TLS needs it), then calls `/check` after a few seconds and every `OTA_CHECK_INTERVAL_MS` (6 hours by default, plus-minus 10% jitter). Failures back off exponentially up to that interval. |
 | Offer | Used only when the version is higher than `APP_VERSION`, the digest is 64 hexadecimal characters, the size fits the target slot, and `content_url` is the expected path on the same origin. Nothing else from the server is trusted. |
-| Download | Reads the image in 4 KB chunks into the inactive slot while hashing it with SHA-256. Redirects are disabled, the length must equal `size_bytes`, and the digest must match before `esp_ota_end` and `esp_ota_set_boot_partition` run. A mismatch aborts the write and the running image is untouched. |
+| Download | Reads the image in 4 KB chunks into the inactive slot while hashing it with SHA-256. A stalled read resumes with `Range: bytes=<offset>-`. Redirects are disabled, the length must equal `size_bytes`, and the digest must match before `esp_ota_end` and `esp_ota_set_boot_partition` run. A mismatch aborts the write and the running image is untouched. |
 | Report | `download_ok` or `download_fail` is reported before rebooting. Reports are best effort and never block the update. |
 | Confirm | After rebooting, the new image reports `apply_ok` and cancels the rollback only once `/check` has been answered by the service. If the service is never reached, the bootloader returns the device to the previous image, and that image reports `apply_fail` with `boot_version_mismatch`. |
 

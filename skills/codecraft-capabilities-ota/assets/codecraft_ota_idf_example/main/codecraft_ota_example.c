@@ -43,6 +43,9 @@
 #define MAX_RESPONSE_BYTES 4096
 #define MAX_IMAGE_BYTES (16u * 1024u * 1024u)
 #define HTTP_TIMEOUT_MS 20000
+#define DOWNLOAD_TIMEOUT_MS 60000  // one read; a stall resumes instead of aborting the image
+#define DOWNLOAD_MAX_MISSES 8
+#define DOWNLOAD_MAX_RESUMES 256
 #define COPY_CHUNK_BYTES 4096
 #define WIFI_CONNECTED_BIT BIT0
 #define NVS_NAMESPACE "codecraft_ota"
@@ -140,12 +143,12 @@ static bool sync_clock(void)
 
 // ---- HTTP helpers ---------------------------------------------------------
 
-static esp_http_client_handle_t open_client(const char *url, esp_http_client_method_t method)
+static esp_http_client_handle_t open_client(const char *url, esp_http_client_method_t method, int timeout_ms)
 {
     esp_http_client_config_t config = {
         .url = url,
         .method = method,
-        .timeout_ms = HTTP_TIMEOUT_MS,
+        .timeout_ms = timeout_ms,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .disable_auto_redirect = true,  // never forward credentials to another location
         .keep_alive_enable = false,
@@ -201,7 +204,7 @@ static cJSON *api_post(const char *path, cJSON *request, int *status)
         return NULL;
     }
     cJSON *root = NULL;
-    esp_http_client_handle_t client = open_client(url, HTTP_METHOD_POST);
+    esp_http_client_handle_t client = open_client(url, HTTP_METHOD_POST, HTTP_TIMEOUT_MS);
     if (client != NULL) {
         esp_http_client_set_header(client, "Content-Type", "application/json");
         if (esp_http_client_open(client, (int)strlen(body)) == ESP_OK &&
@@ -418,6 +421,52 @@ static void to_hex(const uint8_t *in, size_t length, char *out)
     out[2 * length] = '\0';
 }
 
+static void close_client(esp_http_client_handle_t client)
+{
+    if (client == NULL) {
+        return;
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+}
+
+// 200 is the whole image. 206 with Range: bytes=<offset>- is the remainder.
+static bool open_firmware(esp_http_client_handle_t *out, const char *url, uint32_t offset, uint32_t size)
+{
+    esp_http_client_handle_t client = open_client(url, HTTP_METHOD_GET, DOWNLOAD_TIMEOUT_MS);
+    if (client == NULL) {
+        return false;
+    }
+    if (offset > 0) {
+        char range[48];
+        snprintf(range, sizeof(range), "bytes=%u-", (unsigned)offset);
+        esp_http_client_set_header(client, "Range", range);
+    }
+    if (esp_http_client_open(client, 0) != ESP_OK || esp_http_client_fetch_headers(client) < 0) {
+        close_client(client);
+        return false;
+    }
+    int status = esp_http_client_get_status_code(client);
+    int64_t length = esp_http_client_get_content_length(client);
+    bool ok = (offset == 0 && status == 200 && length == (int64_t)size) ||
+              (offset > 0 && status == 206 && length == (int64_t)size - (int64_t)offset);
+    if (!ok) {
+        close_client(client);
+        return false;
+    }
+    *out = client;
+    return true;
+}
+
+static void download_backoff(int misses)
+{
+    uint32_t shift = misses > 1 ? (uint32_t)(misses - 1) : 0;
+    if (shift > 4) {
+        shift = 4;
+    }
+    vTaskDelay(pdMS_TO_TICKS(1000u << shift));
+}
+
 static bool download_and_install(const offer_t *offer)
 {
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
@@ -428,47 +477,56 @@ static bool download_and_install(const offer_t *offer)
 
     char url[640];
     snprintf(url, sizeof(url), "%s%s", CODECRAFT_API_ORIGIN, offer->content_url);
-    esp_http_client_handle_t client = open_client(url, HTTP_METHOD_GET);
-    if (client == NULL) {
-        send_report(offer->release_id, "download_fail", "client_init");
-        return false;
-    }
-    bool ok = esp_http_client_open(client, 0) == ESP_OK && esp_http_client_fetch_headers(client) >= 0 &&
-              esp_http_client_get_status_code(client) == 200 &&
-              esp_http_client_get_content_length(client) == (int64_t)offer->size;
-    if (!ok) {
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        send_report(offer->release_id, "download_fail", "http_response");
-        return false;
-    }
-
     esp_ota_handle_t ota = 0;
     if (esp_ota_begin(target, offer->size, &ota) != ESP_OK) {
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
         send_report(offer->release_id, "download_fail", "ota_begin");
         return false;
     }
 
     psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
-    ok = psa_hash_setup(&hash, PSA_ALG_SHA_256) == PSA_SUCCESS;
+    bool ok = psa_hash_setup(&hash, PSA_ALG_SHA_256) == PSA_SUCCESS;
     static uint8_t chunk[COPY_CHUNK_BYTES];
     uint32_t total = 0;
-    while (ok && total < offer->size) {
-        size_t wanted = offer->size - total;
-        if (wanted > sizeof(chunk)) {
-            wanted = sizeof(chunk);
+    int misses = 0;
+    int resumes = 0;
+    while (ok && total < offer->size && misses < DOWNLOAD_MAX_MISSES && resumes < DOWNLOAD_MAX_RESUMES) {
+        esp_http_client_handle_t client = NULL;
+        if (!open_firmware(&client, url, total, offer->size)) {
+            misses++;
+            resumes++;
+            download_backoff(misses);
+            continue;
         }
-        int n = esp_http_client_read(client, (char *)chunk, (int)wanted);
-        if (n <= 0) {
-            ok = false;
+        uint32_t mark = total;
+        while (total < offer->size) {
+            size_t wanted = offer->size - total;
+            if (wanted > sizeof(chunk)) {
+                wanted = sizeof(chunk);
+            }
+            int n = esp_http_client_read(client, (char *)chunk, (int)wanted);
+            if (n <= 0) {  // timeout and disconnect both resume from total
+                break;
+            }
+            if (esp_ota_write(ota, chunk, (size_t)n) != ESP_OK ||
+                psa_hash_update(&hash, chunk, (size_t)n) != PSA_SUCCESS) {
+                ok = false;
+                break;
+            }
+            total += (uint32_t)n;
+        }
+        close_client(client);
+        if (!ok) {
             break;
         }
-        ok = esp_ota_write(ota, chunk, (size_t)n) == ESP_OK &&
-             psa_hash_update(&hash, chunk, (size_t)n) == PSA_SUCCESS;
-        total += (uint32_t)n;
+        resumes++;
+        if (total > mark) {
+            misses = 0;
+        } else {
+            misses++;
+            download_backoff(misses);
+        }
     }
+    ok = ok && total == offer->size;
 
     uint8_t digest[32];
     size_t digest_len = 0;
@@ -476,8 +534,6 @@ static bool download_and_install(const offer_t *offer)
         ok = psa_hash_finish(&hash, digest, sizeof(digest), &digest_len) == PSA_SUCCESS && digest_len == 32;
     }
     psa_hash_abort(&hash);
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
 
     char actual[65];
     if (ok) {
