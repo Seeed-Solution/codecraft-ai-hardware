@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Identity and SoC: devices/sensecap-indicator/targets/target.json.
+board: seeed_sensecap_indicator_dx
+chip: esp32s3
+version: 1.0.0
+description: "Seeed SenseCAP Indicator (DaXian RGB)"
+manufacturer: "Seeed Studio"

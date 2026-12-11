@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: Apache-2.0
+
+peripherals:
+  # devices/sensecap-watcher/targets/bsp/include/bsp_pins.h: board I2C0.
+  - name: i2c_board
+    type: i2c
+    role: master
+    config:
+      port: 0
+      pins:
+        sda: 47
+        scl: 48
+      enable_internal_pullup: true
+      glitch_count: 7
+
+  # devices/sensecap-watcher/targets/bsp/include/bsp_pins.h: expander rail
+  # pins are mapped from IO0..15 to virtual GPIO64..79 by gpio_expander.
+  - name: gpio_sd_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 72
+      mode: GPIO_MODE_OUTPUT
+
+  - name: gpio_lcd_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 73
+      mode: GPIO_MODE_OUTPUT
+
+  - name: gpio_audio_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 76
+      mode: GPIO_MODE_OUTPUT
+
+  - name: gpio_grove_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 78
+      mode: GPIO_MODE_OUTPUT
+
+  - name: gpio_bat_adc_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 79
+      mode: GPIO_MODE_OUTPUT
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_battery.c: GPIO3 = ADC1_CH2.
+  - name: adc_battery
+    type: adc
+    role: oneshot
+    init_skip: true
+    config:
+      unit_id: ADC_UNIT_1
+      channel_id: 2
+      atten: ADC_ATTEN_DB_2_5
+      bit_width: ADC_BITWIDTH_DEFAULT
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_display.c: SPI3, 412x412 RGB565.
+  - name: spi_lcd
+    type: spi
+    role: master
+    init_skip: true
+    config:
+      spi_bus_config:
+        spi_port: SPI3_HOST
+        sclk_io_num: 7
+        data0_io_num: 9
+        data1_io_num: 1
+        data2_io_num: 14
+        data3_io_num: 13
+        max_transfer_sz: 339488
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_touch.c: dedicated I2C1.
+  - name: i2c_touch
+    type: i2c
+    role: master
+    init_skip: true
+    config:
+      port: 1
+      pins:
+        sda: 39
+        scl: 38
+      enable_internal_pullup: true
+      glitch_count: 7
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_display.c: idle off.
+  - name: ledc_backlight
+    type: ledc
+    init_skip: true
+    config:
+      gpio_num: 8
+      speed_mode: LEDC_LOW_SPEED_MODE
+      channel: LEDC_CHANNEL_1
+      timer_sel: LEDC_TIMER_0
+      duty_resolution: LEDC_TIMER_10_BIT
+      freq_hz: 5000
+      duty: 0
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_audio.c: I2S0 Philips,
+  # 16 kHz, 16-bit mono, shared MCLK/BCLK/WS. The mic uses the right slot.
+  # The RX config also carries DOUT because BMGR can start TX from it for clocks.
+  - name: i2s_audio_out
+    type: i2s
+    role: master
+    format: std-out
+    init_skip: true
+    config:
+      port: 0
+      sample_rate_hz: 16000
+      slot_mode: I2S_SLOT_MODE_MONO
+      slot_mask: I2S_STD_SLOT_LEFT
+      pins:
+        mclk: 10
+        bclk: 11
+        ws: 12
+        dout: 16
+        din: 15
+
+  - name: i2s_audio_in
+    type: i2s
+    role: master
+    format: std-in
+    init_skip: true
+    config:
+      port: 0
+      sample_rate_hz: 16000
+      slot_mode: I2S_SLOT_MODE_MONO
+      slot_mask: I2S_STD_SLOT_RIGHT
+      pins:
+        mclk: 10
+        bclk: 11
+        ws: 12
+        dout: 16
+        din: 15
+
+  # devices/sensecap-watcher/targets/bsp/src/bsp_sdcard.c: SPI2 bus.
+  - name: spi_sdcard
+    type: spi
+    role: master
+    init_skip: true
+    config:
+      spi_bus_config:
+        spi_port: SPI2_HOST
+        sclk_io_num: 4
+        data0_io_num: 5
+        data1_io_num: 6
+        max_transfer_sz: 4096

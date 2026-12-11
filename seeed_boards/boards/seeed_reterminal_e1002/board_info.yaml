@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Identity and SoC: devices/reterminal-e1002/targets/target.json.
+board: seeed_reterminal_e1002
+chip: esp32s3
+version: 1.0.0
+description: "Seeed reTerminal E1002"
+manufacturer: "Seeed Studio"

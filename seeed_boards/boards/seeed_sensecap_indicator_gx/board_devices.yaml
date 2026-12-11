@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: Apache-2.0
+
+devices:
+  # devices/sensecap-indicator/targets/bsp/src/bsp_io_expander.c.
+  # BMGR expects 8-bit I2C addresses. The native addresses are 0x20 and 0x39.
+  - name: gpio_expander
+    type: gpio_expander
+    chip: tca9535
+    dependencies:
+      espressif/esp_io_expander_tca95xx_16bit: "^2.0.2"
+    config:
+      max_pins: 16
+      gpio_mapping:
+        enabled: true
+        start_io_num: 64
+      # devices/sensecap-indicator/targets/bsp/src/bsp_display.c: IO8 high
+      # releases the RP2040. IO10 (BMP power) is active-high and starts off.
+      output_io_mask: [8, 10]
+      output_io_level_mask: [1, 0]
+    peripherals:
+      - i2c_name: i2c_board
+        i2c_addr: [0x40, 0x72]
+
+  - name: bmp_power
+    type: power_ctrl
+    sub_type: gpio
+    init_skip: true
+    depends_on: gpio_expander
+    peripherals:
+      - gpio_name: gpio_bmp_power
+        active_level: 1
+
+  - name: rp2040_reset
+    type: gpio_ctrl
+    init_skip: true
+    depends_on: gpio_expander
+    config:
+      active_level: 0
+      default_level: 1
+      init_level: 1
+    peripherals:
+      - gpio_name: gpio_rp2040_reset
+
+  # variants/gx.cmake and bsp_pins.h select the ST7701S RGB+SPI assembly.
+  - name: display_lcd
+    type: display_lcd
+    sub_type: rgb_3wire_spi
+    chip: st7701s
+    config:
+      need_reset: true
+      io_3wire_spi_config:
+        io_expander_name: gpio_expander
+        line_config:
+          cs_io_type: IO_TYPE_EXPANDER
+          cs_expander_pin: 0x10  # IO4. The 3-wire SPI driver expects a bit mask.
+          scl_io_type: IO_TYPE_GPIO
+          scl_gpio_num: 41
+          sda_io_type: IO_TYPE_GPIO
+          sda_gpio_num: 48
+        expect_clk_speed: 50000
+        spi_mode: 3
+        lcd_cmd_bytes: 1
+        lcd_param_bytes: 1
+        flags:
+          use_dc_bit: true
+          del_keep_cs_inactive: true
+      # bsp_pins.h and bsp_display.c: common GX/DX timing and D0..D15 order.
+      rgb_panel_config:
+        data_width: 16
+        hsync_gpio_num: 16
+        vsync_gpio_num: 17
+        de_gpio_num: 18
+        pclk_gpio_num: 21
+        data_gpio_nums: [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+        timings:
+          pclk_hz: 18000000
+          h_res: 480
+          v_res: 480
+          hsync_pulse_width: 8
+          hsync_back_porch: 50
+          hsync_front_porch: 10
+          vsync_pulse_width: 8
+          vsync_back_porch: 20
+          vsync_front_porch: 10
+          flags:
+            pclk_active_neg: false
+        flags:
+          fb_in_psram: true
+
+  # bsp_touch.c: native probe order starts with FT6336U at 0x48 / 0x38.
+  # Touch reset is on expander IO7. Use the GT911 config for that assembly.
+  - name: lcd_touch
+    type: lcd_touch
+    sub_type: i2c
+    chip: ft5x06
+    init_skip: true
+    depends_on: gpio_expander
+    dependencies:
+      espressif/esp_lcd_touch_ft5x06: "^1.1.1"
+      espressif/esp_lcd_touch_gt911: "^1.2.2"
+    config:
+      io_i2c_config:
+        scl_speed_hz: 100000
+        lcd_cmd_bits: 8
+        lcd_param_bits: 0
+        flags:
+          disable_control_phase: true
+      touch_config:
+        x_max: 480
+        y_max: 480
+        rst_gpio_num: -1
+        int_gpio_num: -1
+    peripherals:
+      - i2c_name: i2c_board
+        i2c_addr: [0x90, 0x70]
+
+  # bsp_display.c leaves the backlight off until the application enables it.
+  - name: lcd_backlight
+    type: gpio_ctrl
+    init_skip: true
+    depends_on: display_lcd
+    config:
+      active_level: 1
+      default_level: 0
+    peripherals:
+      - gpio_name: gpio_lcd_backlight
+
+  # bsp_button.c: active-low top button on GPIO38.
+  - name: user_button
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_user_button

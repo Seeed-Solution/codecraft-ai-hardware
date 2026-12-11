@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+
+devices:
+  - name: user_button_1
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_user_button_1
+
+  - name: user_button_2
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_user_button_2
+  # devices/xiao-s3-147/targets/bsp/src/bsp_display.c: portrait mode and
+  # board-specific JD9853A commands. The factory supplies the command table
+  # and pulses the LCD/touch reset with the BSP's delays.
+  - name: display_lcd
+    type: display_lcd
+    sub_type: spi
+    chip: jd9853a
+    config:
+      x_max: 172
+      y_max: 320
+      mirror_x: true
+      mirror_y: false
+      swap_xy: false
+      invert_color: false
+      need_reset: false
+      io_spi_config:
+        cs_gpio_num: 3
+        dc_gpio_num: 4
+        spi_mode: 0
+        pclk_hz: 40000000
+        trans_queue_depth: 10
+        lcd_cmd_bits: 8
+        lcd_param_bits: 8
+      lcd_panel_config:
+        reset_gpio_num: 13
+        rgb_ele_order: LCD_RGB_ELEMENT_ORDER_BGR
+        bits_per_pixel: 16
+        flags:
+          reset_active_high: false
+    peripherals:
+      - spi_name: spi_lcd
+
+  - name: lcd_backlight
+    type: gpio_ctrl
+    init_skip: true
+    depends_on: display_lcd
+    config:
+      active_level: 1
+      default_level: 0
+    peripherals:
+      - gpio_name: gpio_lcd_backlight
+
+  - name: microphone
+    type: audio_codec
+    chip: internal
+    init_skip: true
+    config:
+      adc_enabled: true
+      dac_enabled: false
+    peripherals:
+      - i2s_name: i2s_mic

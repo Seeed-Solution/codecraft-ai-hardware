@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+
+peripherals:
+  # devices/sensecap-indicator/targets/bsp/src/bsp_io_expander.c: shared I2C.
+  - name: i2c_board
+    type: i2c
+    role: master
+    config:
+      port: -1
+      pins:
+        sda: 39
+        scl: 40
+      enable_internal_pullup: true
+      glitch_count: 7
+
+  # devices/sensecap-indicator/targets/bsp/include/bsp_pins.h: TCA9535 IO8/10.
+  - name: gpio_rp2040_reset
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 72
+      mode: GPIO_MODE_OUTPUT
+
+  - name: gpio_bmp_power
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 74
+      mode: GPIO_MODE_OUTPUT
+
+  # devices/sensecap-indicator/targets/bsp/src/bsp_display.c: active-high backlight.
+  - name: gpio_lcd_backlight
+    type: gpio
+    role: io
+    config:
+      pin: 45
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  # devices/sensecap-indicator/targets/bsp/include/bsp_pins.h and src/bsp_button.c.
+  - name: gpio_user_button
+    type: gpio
+    role: io
+    config:
+      pin: 38
+      mode: GPIO_MODE_INPUT
+      pull_up: true

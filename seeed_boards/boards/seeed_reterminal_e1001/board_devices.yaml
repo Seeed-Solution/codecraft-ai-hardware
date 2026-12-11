@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: Apache-2.0
+
+devices:
+  - name: green_button
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_green_button
+
+  - name: left_button
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_left_button
+
+  - name: right_button
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_right_button
+  # devices/reterminal-e1001/targets/bsp/src/bsp_led.c: turn on only when requested.
+  - name: status_led
+    type: gpio_ctrl
+    init_skip: true
+    config:
+      active_level: 0
+      default_level: 1
+    peripherals:
+      - gpio_name: gpio_status_led
+
+  - name: buzzer
+    type: ledc_ctrl
+    config:
+      default_percent: 0
+    peripherals:
+      - ledc_name: ledc_buzzer
+
+  # devices/reterminal-e1001/targets/bsp/include/bsp_pins.h: active-high divider.
+  - name: battery_adc_power
+    type: power_ctrl
+    sub_type: gpio
+    init_skip: true
+    peripherals:
+      - gpio_name: gpio_battery_divider_enable
+        active_level: 1
+
+  # bsp_pins.h: native I2C addresses (7-bit). Keep these devices deferred
+  # so applications can choose whether BMGR or the native BSP owns each bus.
+  - name: rtc_pcf8563
+    type: custom
+    chip: pcf8563
+    init_skip: true
+    dependencies:
+      seeed_pcf8563:
+        path: "${BOARD_PATH}/../../components/seeed_pcf8563"
+        require: public
+    config:
+      i2c_addr: 0x51
+      scl_speed_hz: 100000
+    peripherals:
+      - name: i2c_sensors
+
+  - name: sensor_sht4x
+    type: custom
+    chip: sht4x
+    init_skip: true
+    dependencies:
+      seeed_sht4x:
+        path: "${BOARD_PATH}/../../components/seeed_sht4x"
+        require: public
+    config:
+      i2c_addr: 0x44
+      scl_speed_hz: 100000
+    peripherals:
+      - name: i2c_sensors
+
+  - name: charger_sy6974b
+    type: custom
+    chip: sy6974b
+    init_skip: true
+    dependencies:
+      seeed_sy6974b:
+        path: "${BOARD_PATH}/../../components/seeed_sy6974b"
+        require: public
+    config:
+      i2c_addr: 0x6B
+      scl_speed_hz: 100000
+    peripherals:
+      - name: i2c_charger
+
+  - name: mic_power
+    type: power_ctrl
+    sub_type: gpio
+    init_skip: true
+    peripherals:
+      - gpio_name: gpio_mic_enable
+        active_level: 1
+
+  - name: microphone
+    type: audio_codec
+    chip: internal
+    init_skip: true
+    power_ctrl_device: mic_power
+    config:
+      adc_enabled: true
+      dac_enabled: false
+    peripherals:
+      - i2s_name: i2s_mic
+
+  - name: sd_power
+    type: power_ctrl
+    sub_type: gpio
+    init_skip: true
+    peripherals:
+      - gpio_name: gpio_sd_enable
+        active_level: 1
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_sdcard.c: application checks detect
+  # and waits 20 ms between enabling sd_power and mounting. See the README.
+  - name: sdcard
+    type: fs_fat
+    sub_type: spi
+    init_skip: true
+    power_ctrl_device: sd_power
+    config:
+      mount_point: "/sdcard"
+      vfs_config:
+        format_if_mount_failed: false
+        max_files: 5
+        allocation_unit_size: 16384
+      sub_config:
+        cs_gpio_num: 14
+        frequency: SDMMC_FREQ_DEFAULT
+    peripherals:
+      - spi_name: spi_shared
