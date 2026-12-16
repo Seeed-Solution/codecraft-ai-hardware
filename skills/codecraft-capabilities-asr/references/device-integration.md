@@ -4,7 +4,7 @@ Use this reference when implementing device firmware or a Linux application. Sen
 
 ## Authentication and first request
 
-Obtain the matching API origin, EUI and DeviceKey using [device onboarding](onboarding.md). Provision all three to the runtime; the device does not query SenseCraft CLI for a URL. For every authenticated HTTP call, send:
+Read the API origin, EUI and DeviceKey from the device's provisioned storage. Obtain them with [device onboarding](onboarding.md) on the workstation. Do not ask the user to paste them, and do not block application code on that fetch. The device does not query SenseCraft CLI for a URL. For every authenticated HTTP call, send:
 
 ```text
 Authorization: Device <standard padded Base64 of ASCII(eui + ":" + deviceKey)>
@@ -67,11 +67,40 @@ For a JSON capability request, use the same private configuration, the documente
 
 ## Device transport and media handling
 
+Speech recognition has two calls. Default is realtime. Use the file upload only for one complete WAV already in storage. Do not send microphone frames to the file endpoint, and do not fall back from one call to the other.
+
+Realtime, default:
+
+```c
+/* POST /deviceapi/ai-services/v1/audio/transcriptions/realtime/sessions
+ * Authorization: Device <Base64(eui + ":" + deviceKey)>
+ * Idempotency-Key: unique 8-128 chars
+ * {"audio":{"format":"pcm_s16le","sample_rate":16000,"channels":1},"max_audio_seconds":60}
+ * Then WSS same origin + data.stream_path:
+ *   text  {"type":"session.authenticate","ticket":"<data.ticket>"}
+ *   wait  {"type":"session.ready"}
+ *   binary PCM16/16 kHz/mono, 3200 bytes per 100 ms
+ *   text  {"type":"input.finish"}
+ *   read until {"type":"session.finished"}
+ */
+```
+
+Non-realtime, complete WAV only:
+
+```c
+/* POST /deviceapi/ai-services/v1/audio/transcriptions
+ * Authorization: Device <Base64(eui + ":" + deviceKey)>
+ * multipart field "file": mono PCM 16-bit WAV, 8-48 kHz, <= 60 s, <= 10 MiB
+ * optional field "response_format": "json"
+ * HTTP 200 body: {"text":"..."}
+ */
+```
+
 | Capability | Device implementation |
 |---|---|
 | Text generation | Parse `choices[0].message.content` for JSON, or SSE `data:` events and `choices[].delta.content` for streaming. JSON helper output is a projection, not the raw API schema. |
-| File ASR/STT | Upload a complete supported WAV as multipart data; parse the returned `text`. Do not substitute raw PCM without a WAV container. |
-| Realtime ASR | Create a session over authenticated HTTPS, then use the returned same-origin WebSocket path and short-lived ticket protocol. Follow the realtime reference in the ASR package. |
+| Realtime ASR | Default speech-recognition call: authenticated HTTPS session create, then same-origin WSS. PCM16 / 16 kHz / mono. |
+| File ASR/STT | Non-realtime call: one multipart upload of a complete WAV, then read `text`. Not a live-microphone stream. |
 | TTS | Receive binary WAV, validate its container and sample format, then feed a compatible decoder/player or file. A helper's `{file: ...}` is local metadata, not the HTTP response. |
 | Image generation | Parse the image result's `b64_json` or authenticated `url`. Decode incrementally or download to storage if RAM is limited. Check the actual image format and requested dimensions before display. |
 | Stored media | Use the authenticated asset content path with the owning device's header. A stable path remains usable while the asset exists and access remains valid. |

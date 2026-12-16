@@ -2,25 +2,25 @@
 
 [sensecraft-cli](https://github.com/Seeed-Solution/sensecraft-cli) is maintained by Seeed-Solution. Use its published [npm package](https://www.npmjs.com/package/@seeed-studio/sensecraft-cli) and official bundled Agent Skill for SenseCraft platform tasks. This repository supplies setup and task-routing guidance; command implementation, authentication and platform HTTP calls belong to that external project.
 
-The verified package version is **0.5.0**. Node.js 16+ is required. Installation downloads the platform binary; native firmware development does not require this optional Agent-host tool.
+The verified package version is **1.2.1**. Node.js 16+ is required. Installation downloads the platform binary; native firmware development does not require this optional Agent-host tool. Pin this exact version. npm `latest` is currently an older release and does not provide `firmware import-release`, which Hub v1.2 official application generation needs.
 
 ## Install and select the executable
 
 Invoke the selected release directly without replacing another global installation:
 
 ```sh
-npx --yes @seeed-studio/sensecraft-cli@0.5.0 --version
-npx --yes @seeed-studio/sensecraft-cli@0.5.0 --help
+npx --yes @seeed-studio/sensecraft-cli@1.2.1 --version
+npx --yes @seeed-studio/sensecraft-cli@1.2.1 --help
 ```
 
 For a persistent global installation, the upstream-supported command is:
 
 ```sh
-npm install -g @seeed-studio/sensecraft-cli@0.5.0
+npm install -g @seeed-studio/sensecraft-cli@1.2.1
 sensecraft-cli --version
 ```
 
-A scoped installation also works with `npm install --prefix <external-tools-directory> --save-exact @seeed-studio/sensecraft-cli@0.5.0`; invoke its `node_modules/.bin/sensecraft-cli` directly. Keep that directory outside the reference repository. Verify the actual executable version, since an existing global command can resolve to a different release. Review the new release's help and Skill before changing the selected version. See the [official install guide](https://github.com/Seeed-Solution/sensecraft-cli/blob/main/INSTALL.md) for supported platforms and configuration locations.
+A scoped installation also works with `npm install --prefix <external-tools-directory> --save-exact @seeed-studio/sensecraft-cli@1.2.1`; invoke its `node_modules/.bin/sensecraft-cli` directly. Keep that directory outside the reference repository. Verify the actual executable version, since an existing global command can resolve to a different release. Do not install `@latest` for this workflow. Review the new release's help and Skill before changing the selected version. See the [official install guide](https://github.com/Seeed-Solution/sensecraft-cli/blob/main/INSTALL.md) for supported platforms and configuration locations.
 
 ## Load the official Skill
 
@@ -61,19 +61,23 @@ When an official Hub application is generated, keep `api_origin`, `device_eui`,
 write, but do not mark those keys required for the Hub web user. Hub fills them
 from the signed-in account and the selected Dev Kit. Also set Hub
 `sensecraft_capabilities` to the matching official values. Do not put
-`sensecraft_capabilities` into hardware `app-config.json`.
+`sensecraft_capabilities` into hardware `app-config.json`. Use
+`sensecraft-cli` 1.2.1 `firmware import-release` so the official capability
+list and optional wifi fields are written on the Hub flash block.
 
-The documented 0.5.0 profile summary and devkit outputs do not export a CodeCraft
-Device API origin. A platform gateway used for account-authenticated /openapi
-calls does not establish the Device-authenticated /deviceapi route. Until the
-external CLI publishes a service-specific endpoint contract, obtain the matching
-origin from the service's published environment configuration. Do not add a
-repository CLI proxy, parse private CLI configuration or guess a domain.
-Automatic discovery remains [OPT-22](optimization-plan.md), not an implemented
-Skill feature.
+The CLI supplies development-device credentials and does not export the Device
+API origin. After an active profile exists, list the development device and run
+`device devkit key`. Browser login and `auth add` do not return a DeviceKey.
+The published device gateway is production `https://api-gateway.seeed.cc` and
+test `https://test-api-gateway.seeed.cc`. An existing `CODECRAFT_API_ORIGIN`
+wins. Do not add a repository CLI proxy, parse private CLI configuration or
+invent another host. Automatic CLI endpoint discovery remains
+[OPT-22](optimization-plan.md), not an implemented Skill feature.
 
 ## Offline verification
 
 On 2026-11-18, the published 0.5.0 executable passed 12 invocations: `--version`, top-level `--help`, and help for `auth`, `app`, `model`, `file`, `cloud`, `device`, `data`, `group`, `recamera` and `image`. The official packaged Skill was installed into the Agent's user discovery directory. Verification used an empty temporary `SENSECRAFT_CONFIG_FILE`, with `SENSECRAFT_CLI_NO_UPDATE_NOTIFIER=1` and `SENSECRAFT_CLI_NO_ACTIVITY_NOTIFIER=1`. No login, business API, upload, publication or device operation was executed.
+
+On 2026-12-16, the published 1.2.1 executable was checked offline for `--version`, top-level `--help`, `device --help`, `device devkit --help`, `device devkit create --help` and `firmware import-release --help`. The 1.2.1 help still lists `device list`, `device devkit key`, and the `blank_device`, `xiao` and `grove_vision_ai` development-kit SKUs. `firmware import-release` is present. No login, business API, upload, publication or device operation was executed.
 
 Ordinary repository validation must remain offline and must not install npm dependencies, inspect real credentials or call SenseCraft APIs. The external CLI owns its own tests; this repository does not duplicate its command implementation or introduce a forwarding CLI. The reviewed integration scope and remaining V0.2 work are tracked in the [TODO ledger](v0.2-todo.md).

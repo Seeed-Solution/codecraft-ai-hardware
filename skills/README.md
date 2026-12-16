@@ -9,7 +9,7 @@ platforms/. Read [Skill rules](AGENTS.md) and [contract ownership](../docs/archi
 | Category | Package names | Purpose |
 | --- | --- | --- |
 | Development workflows | `codecraft-development-*` | Discover, develop, configure, build, debug and validate hardware applications |
-| Cloud capabilities | `codecraft-capabilities-*` | ASR, TTS, text generation, image generation, and MQTT connection planning |
+| Cloud capabilities | `codecraft-capabilities-*` | ASR, TTS, text generation, image generation, MQTT connection planning, and OTA |
 
 Each Skill is a direct child directory with its own SKILL.md. Copy one complete
 Skill directory to install it. Repository tooling lives in
@@ -73,8 +73,9 @@ not require it, and installation never authorizes a platform operation.
 | [codecraft-capabilities-tts](codecraft-capabilities-tts/SKILL.md) | WAV synthesis and optional archival |
 | [codecraft-capabilities-image-generation](codecraft-capabilities-image-generation/SKILL.md) | Configurable image dimensions and optional archival |
 | [codecraft-capabilities-mqtt](codecraft-capabilities-mqtt/SKILL.md) | Local MQTT client identity and topic planning |
+| [codecraft-capabilities-ota](codecraft-capabilities-ota/SKILL.md) | Community firmware owners: query and publish OTA releases, rollout and upgrade events; device update checks |
 
-Inference packages contain contract.json, SKILL.md, public API/onboarding/native
+The OTA package is an owner-operated tool with no contract.json: it authenticates with the owner's SenseCraft access token (not a DeviceKey) and each of its write operations requires `--confirm`. Inference packages contain contract.json, SKILL.md, public API/onboarding/native
 integration references, a portable C authentication header, Agent metadata and
 package-local scripts. The MQTT package plans a client identity and topic locally.
 It does not open a broker connection. Organization ID, device EUI, `device_key`,
@@ -92,10 +93,11 @@ provides IDs, operations and separate versions.
 Each inference package's onboarding reference explains API-origin lookup, EUI/DeviceKey
 retrieval, private import and access checking; see the
 [LLM onboarding reference](codecraft-capabilities-llm/references/onboarding.md) for the common
-flow. Reuse existing configuration. The documented CLI release does not export a
-CodeCraft Device API origin; its platform gateway alone does not establish that
-service mapping. Missing-origin work must preserve existing credentials and
-must not block independent local import or configured CLI provisioning.
+flow. Reuse existing configuration. Production Device API origin is
+`https://api-gateway.seeed.cc`; test is `https://test-api-gateway.seeed.cc`.
+The CLI does not export that origin. After login, fetch the EUI and DeviceKey
+with the CLI; do not ask the user to paste them. A missing origin must not block
+local credential import, and missing credentials must not block application code.
 
 Before an authorized API task, confirm network/TLS, privacy and credential-reference
 availability. Set CODECRAFT_API_ORIGIN and CODECRAFT_DEVICE_FILE according to the

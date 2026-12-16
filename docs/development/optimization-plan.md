@@ -62,9 +62,10 @@ mark an acceptance item complete because its metadata or test fixture exists.
   mismatches, absent mappings and secret-free output with offline fixtures. Keep
   URL discovery on the workstation; devices receive the matching origin, EUI and
   DeviceKey. Existing credentials and local import must work without discovery.
-  Current [onboarding](../../skills/codecraft-capabilities-llm/references/onboarding.md) describes
-  the verified credential flow and explicit origin source; it does not claim
-  automatic endpoint lookup. Live routing acceptance remains OPT-16.
+  Current [onboarding](../../skills/codecraft-capabilities-llm/references/onboarding.md) uses the
+  published device gateways (`https://api-gateway.seeed.cc` and
+  `https://test-api-gateway.seeed.cc`) when `CODECRAFT_API_ORIGIN` is unset. It
+  does not claim the CLI can look up the origin. Live routing acceptance remains OPT-16.
 
 Each item closes only with its named evidence and an owner review. Build, host,
 simulator, service and physical results remain distinct. Peripheral implementations

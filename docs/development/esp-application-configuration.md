@@ -46,9 +46,10 @@ them required for a web user, and do not tell the installer to type them into
 the Hub dialog. `sensecraft_capabilities` belongs only on the Hub
 `flash-firmware` block (`LLM`, `ASR`, `TTS`, `Image generation`); this
 `app-config.json` must not contain that field. Private services must not emit
-those official capability values. After import, `sensecraft-cli firmware
-import-release` adds the Hub capability list when the four official keys are
-present.
+those official capability values. After import, `sensecraft-cli` 1.2.1
+`firmware import-release` adds the Hub capability list when the four official
+keys are present. Do not use npm `latest` for this step; that tag is currently
+an older release and does not provide `firmware import-release`.
 
 The build embeds the declaration and serial settings into the application
 image. Firmware planning compares the embedded declaration with the source.
