@@ -42,7 +42,7 @@ umask 077
 mkdir -p "$CODECRAFT_WORKDIR"
 ```
 
-The CLI command reference for this guide is [SenseCraft CLI 1.2.1](https://www.npmjs.com/package/@seeed-studio/sensecraft-cli/v/1.2.1). Reuse the existing installation and its official bundled Skill when they support these commands. Check the actual executable before using it:
+The CLI command reference for this guide is the published [SenseCraft CLI](https://www.npmjs.com/package/@seeed-studio/sensecraft-cli). Reuse the existing installation and its official bundled Skill when they support these commands. Check the actual executable before using it:
 
 ```sh
 sensecraft-cli --version
@@ -52,11 +52,11 @@ sensecraft-cli --help
 If the CLI is missing and provisioning is part of the task, install the selected release with Node.js 16+:
 
 ```sh
-npm install --global @seeed-studio/sensecraft-cli@1.2.1
+npm install --global @seeed-studio/sensecraft-cli
 sensecraft-cli --version
 ```
 
-Stop if installation fails. Pin `@seeed-studio/sensecraft-cli@1.2.1`; do not install `@latest`, which is currently an older release. Preserve an existing 1.2.1 or newer installation unless changing it is part of setup. If the current `sensecraft-cli` is older than 1.2.1, or `device list`, `device devkit key` and `firmware import-release` are missing, upgrade to 1.2.1 before generating a CodeCraft Hub application. If a newer `sensecraft-cli` is already installed and those commands are present, keep it; do not downgrade below 1.2.1, and do not upgrade it to discover an origin. Do not treat a newer CLI as an origin source unless its own `--help` documents an endpoint query. Keep the CLI's account configuration outside the skill package and version control. Reuse the configuration for the intended environment; do not automatically replace `SENSECRAFT_CLI_PATH` or reset an active profile. For an explicitly separate environment, use its operator-supplied CLI configuration and a separate private configuration directory.
+Stop if installation fails. Do not pin a SenseCraft CLI version in this skill. Preserve an existing installation unless changing it is part of setup. If `device list`, `device devkit key` or `firmware import-release` is missing, install a published CLI that provides those commands before generating a CodeCraft Hub application. If the installed CLI already provides those commands, keep it; do not upgrade it to discover an origin. Do not treat a newer CLI as an origin source unless its own `--help` documents an endpoint query. Keep the CLI's account configuration outside the skill package and version control. Reuse the configuration for the intended environment; do not automatically replace `SENSECRAFT_CLI_PATH` or reset an active profile. For an explicitly separate environment, use its operator-supplied CLI configuration and a separate private configuration directory.
 
 ## Obtain the API origin
 
@@ -129,7 +129,7 @@ List results use `device_eui` and `device_name`. Set `DEVICE_EUI` to the intende
 )
 ```
 
-`blank_device` is the generic development identity option for a custom MCU/Linux project where supported by the selected environment. CLI 1.2.1 also lists `xiao` and `grove_vision_ai`, with up to five development kits per SKU per organization. `devkit key` supports development kits; it does not establish a credential-retrieval method for every physical product. Use the product's approved provisioning process for other devices.
+`blank_device` is the generic development identity option for a custom MCU/Linux project where supported by the selected environment. The published CLI also lists `xiao` and `grove_vision_ai`, with up to five development kits per SKU per organization. `devkit key` supports development kits; it does not establish a credential-retrieval method for every physical product. Use the product's approved provisioning process for other devices.
 
 Check the command's exit status before importing its output. The new-file redirection prevents overwriting an existing response. On a timeout or ambiguous creation result, list devices and recover the existing identity; do not blindly create again. Retain any incomplete response privately for investigation and choose a new output filename for recovery. A missing route or permission error means the environment/account needs correction, not that a fabricated EUI will work.
 
@@ -172,4 +172,4 @@ Use [device integration](device-integration.md) for TLS, header construction, na
 
 When this capability is packed into a CodeCraft Hub firmware image, keep `api_origin`, `device_eui`, `device_key` and `org_id` in `precheck_fields` so Hub can write them after flashing. Do not mark those four keys required for the Hub web user, and do not instruct the installer to type them into the flash dialog. Hub fills them from the signed-in account and the selected Dev Kit. `wifi_ssid` and `wifi_password` default to optional.
 
-Put `sensecraft_capabilities` only on the Hub `flash-firmware` block, using `LLM` for this package. Do not add that field to hardware `app-config.json`. Private services must not emit official capability values. Generate the Hub application with `sensecraft-cli` 1.2.1 `firmware import-release` so the official capability list and optional wifi fields are written.
+Put `sensecraft_capabilities` only on the Hub `flash-firmware` block, using `LLM` for this package. Do not add that field to hardware `app-config.json`. Private services must not emit official capability values. Generate the Hub application with `sensecraft-cli firmware import-release` so the official capability list and optional wifi fields are written.

@@ -2,7 +2,7 @@
 name: codecraft-capabilities-tts
 description: Synthesize text into WAV speech with CodeCraft Gadgets Cloud and optionally archive it as a device-authenticated link. Use for CodeCraft MCU/Linux TTS integration, device announcements, and spoken prompts; not for transcription or voice cloning.
 metadata:
-  version: "4.0.2"
+  version: "4.0.3"
   api-version: "v1"
 ---
 

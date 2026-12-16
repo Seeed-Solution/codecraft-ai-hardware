@@ -2,7 +2,7 @@
 name: codecraft-capabilities-asr
 description: Transcribe device audio with CodeCraft Gadgets Cloud. Default is realtime HTTPS session create plus same-origin WSS PCM. Non-realtime is one HTTPS multipart upload of a complete WAV. Not for speech synthesis, two-way voice conversations, or speaker identification.
 metadata:
-  version: "4.0.3"
+  version: "4.0.4"
   api-version: "v1"
 ---
 
