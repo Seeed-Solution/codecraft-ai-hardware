@@ -92,6 +92,28 @@ Class order in `classes` is the label index order. Do not sort names after packi
 
 reCamera (`framework_type=11`) requires ≥20 images per class.
 
+## detection images JSON (framework_type=5)
+
+Console `detection.vue` `sendJsonFile` shape. Multipart field name is `file`.
+
+```json
+{
+  "class": "cup",
+  "user_id": "<user_id>",
+  "pictures": [
+    {
+      "id": "img...",
+      "img": "<raw base64, no data: prefix>",
+      "rects": [{ "x": 0, "y": 0, "width": 640, "height": 480 }]
+    }
+  ]
+}
+```
+
+- Need ≥10 pictures with non-empty `rects` (Console gate).
+- `rects` are pixel coordinates on the image; `train_cli.py detect-images --dir` uses full-frame rects when no custom boxes.
+- Also send form fields: `prompt`, `user_id`, `framework_type=5`, `device_type`.
+
 ## Status polling
 
 `train_status.data.status` is either a percent string (`"20"`) or terminal `done` / `error`.

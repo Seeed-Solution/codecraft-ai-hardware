@@ -579,6 +579,139 @@ def cmd_detect_quick(args: argparse.Namespace) -> None:
     _print(out)
 
 
+def _image_size(path: Path) -> Tuple[int, int]:
+    """Return (width, height) for JPEG/PNG without third-party deps."""
+    import struct
+
+    raw = path.read_bytes()
+    if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", raw[16:24])
+    if len(raw) >= 2 and raw[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(raw):
+            if raw[i] != 0xFF:
+                break
+            marker = raw[i + 1]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                height, width = struct.unpack(">HH", raw[i + 5 : i + 9])
+                return int(width), int(height)
+            if marker == 0xD9 or marker == 0xDA:
+                break
+            length = struct.unpack(">H", raw[i + 2 : i + 4])[0]
+            i += 2 + length
+    _die(f"cannot read image size (need jpeg/png): {path}")
+
+
+def build_detection_json(
+    image_dir: Path,
+    *,
+    class_name: str,
+    user_id: str,
+    max_images: Optional[int],
+) -> Dict[str, Any]:
+    """Console image-collect detection payload (framework 5).
+
+    pictures[].img is raw base64 (no data: prefix). Default rect = full frame.
+    """
+    if not image_dir.is_dir():
+        _die(f"image dir not found: {image_dir}")
+    files = sorted(
+        [
+            p
+            for p in image_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS and not p.name.startswith(".")
+        ],
+        key=lambda p: p.name,
+    )
+    if max_images is not None:
+        files = files[:max_images]
+    if len(files) < 10:
+        _die(f"need >=10 labeled images for detection-images; found {len(files)}")
+    pictures: List[Dict[str, Any]] = []
+    for path in files:
+        w, h = _image_size(path)
+        pictures.append(
+            {
+                "id": f"img{uuid.uuid4().hex}",
+                "img": _read_image_b64(path, strip_prefix=True),
+                "rects": [{"x": 0, "y": 0, "width": w, "height": h}],
+            }
+        )
+    return {"class": class_name, "user_id": user_id, "pictures": pictures}
+
+
+def cmd_detect_images(args: argparse.Namespace) -> None:
+    """Object detection train with labeled images (framework_type=5)."""
+    creds = _load_creds()
+    device = _resolve_device(args.device)
+    framework = FRAMEWORK["detection-images"]
+    prompt = args.prompt.strip()
+    if not prompt or prompt.isdigit():
+        _die("prompt/class name must be non-empty and not pure digits")
+
+    if args.data_json:
+        payload = json.loads(Path(args.data_json).read_text(encoding="utf-8"))
+        pictures = payload.get("pictures") or []
+        labeled = [p for p in pictures if p.get("rects")]
+        if len(labeled) < 10:
+            _die(f"need >=10 labeled pictures in data_json; found {len(labeled)}")
+        payload.setdefault("class", prompt)
+        payload.setdefault("user_id", creds["user_id"])
+        payload["user_id"] = creds["user_id"]
+        if args.prompt:
+            payload["class"] = prompt
+    else:
+        if not args.dir:
+            _die("provide --dir (image folder) or --data-json")
+        payload = build_detection_json(
+            Path(args.dir),
+            class_name=prompt,
+            user_id=creds["user_id"],
+            max_images=args.max_images,
+        )
+
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    filename = f"{payload.get('class') or prompt}.json"
+    fields = [
+        ("prompt", payload.get("class") or prompt),
+        ("user_id", creds["user_id"]),
+        ("framework_type", framework),
+        ("device_type", device),
+    ]
+    files = [("file", filename, raw, "application/json")]
+    resp = _train_post_multipart(creds, "v1/api/create_task", fields, files)
+    if resp.get("code") not in (0, "0"):
+        _die(f"create_task failed: {resp.get('code')} {resp.get('msg')}")
+    data = resp.get("data") or {}
+    model_id = data.get("model_id")
+    out: Dict[str, Any] = {
+        "ok": True,
+        "model_id": model_id,
+        "framework_type": framework,
+        "device_type": device,
+        "prompt": payload.get("class") or prompt,
+        "pictures": len(payload.get("pictures") or []),
+        "create": data,
+    }
+    if args.wait:
+        waited = _wait_status(
+            creds,
+            model_id=model_id,
+            framework=framework,
+            timeout_s=args.timeout,
+            interval_s=args.interval,
+        )
+        out["status"] = waited
+        terminal = _terminal_status(waited.get("data") or {})
+        out["terminal"] = terminal
+        out["ok"] = terminal == "done" and not waited.get("timeout")
+        _print(out)
+        if not out["ok"]:
+            raise SystemExit(1)
+        return
+    _print(out)
+
+
 def _read_image_b64(path: Path, strip_prefix: bool) -> str:
     raw = path.read_bytes()
     import base64
@@ -878,13 +1011,30 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--interval", type=float, default=5.0)
     wait.set_defaults(func=cmd_wait)
 
-    dq = sub.add_parser("detect-quick", help="YOLO-World quick detection (text prompt only)")
+    dq = sub.add_parser(
+        "detect-quick",
+        help="YOLO-World quick detection (text prompt only; requires explicit user consent)",
+    )
     dq.add_argument("--prompt", required=True)
     dq.add_argument("--device", default="36")
     dq.add_argument("--wait", action="store_true")
     dq.add_argument("--timeout", type=int, default=600)
     dq.add_argument("--interval", type=float, default=5.0)
     dq.set_defaults(func=cmd_detect_quick)
+
+    di = sub.add_parser(
+        "detect-images",
+        help="Object detection with labeled images (framework 5; >=10 images)",
+    )
+    di.add_argument("--prompt", required=True, help="object class name (not pure digits)")
+    di.add_argument("--dir", default=None, help="flat folder of jpeg/png; full-frame rects")
+    di.add_argument("--data-json", default=None, help="prebuilt Console detection JSON")
+    di.add_argument("--device", default="36")
+    di.add_argument("--max-images", type=int, default=None)
+    di.add_argument("--wait", action="store_true")
+    di.add_argument("--timeout", type=int, default=1800)
+    di.add_argument("--interval", type=float, default=5.0)
+    di.set_defaults(func=cmd_detect_images)
 
     pack = sub.add_parser("dataset-pack", help="Build Console-compatible data_json from class folders")
     pack.add_argument("--dir", required=True)
