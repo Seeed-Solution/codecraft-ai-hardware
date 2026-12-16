@@ -165,3 +165,9 @@ A failed check does not authorize changing the origin, creating another identity
 Transfer only the matching API origin, EUI and DeviceKey using the device's approved provisioning channel. Keep them associated with the same environment and use one identity per device. Store the key in protected device storage or an owner-readable Linux file; never compile a shared fleet key or account Access Key into distributable firmware. Do not log the key, encoded Authorization value or credential file.
 
 Use [device integration](device-integration.md) for TLS, header construction, native Linux calls and MCU streaming. Credential rotation/revocation requires the approved account or product management process; this API package does not define a public rotation endpoint. After replacing credentials, check access again. Do not create another identity to bypass quota or a revoked key.
+
+## Generate a CodeCraft Hub application
+
+When this capability is packed into a CodeCraft Hub firmware image, keep `api_origin`, `device_eui`, `device_key` and `org_id` in `precheck_fields` so Hub can write them after flashing. Do not mark those four keys required for the Hub web user, and do not instruct the installer to type them into the flash dialog. Hub fills them from the signed-in account and the selected Dev Kit. `wifi_ssid` and `wifi_password` default to optional.
+
+Put `sensecraft_capabilities` only on the Hub `flash-firmware` block, using `TTS` for this package. Do not add that field to hardware `app-config.json`. Private services must not emit official capability values.

@@ -2,7 +2,7 @@
 name: codecraft-capabilities-image-generation
 description: Generate one image with configurable dimensions through CodeCraft Gadgets Cloud and optionally archive it as a stable device-authenticated link. Use for CodeCraft MCU/Linux image-generation integration, device backgrounds, and display images; not for image editing or batch generation.
 metadata:
-  version: "4.0.0"
+  version: "4.0.1"
   api-version: "v1"
 ---
 

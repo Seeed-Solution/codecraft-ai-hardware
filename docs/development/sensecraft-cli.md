@@ -56,6 +56,13 @@ Existing configurations do not require another account login or device creation.
 The CLI supplies development-device credentials; local import is independent of
 CodeCraft API availability.
 
+When an official Hub application is generated, keep `api_origin`, `device_eui`,
+`device_key` and `org_id` in the firmware `precheck_fields` for the post-flash
+write, but do not mark those keys required for the Hub web user. Hub fills them
+from the signed-in account and the selected Dev Kit. Also set Hub
+`sensecraft_capabilities` to the matching official values. Do not put
+`sensecraft_capabilities` into hardware `app-config.json`.
+
 The documented 0.5.0 profile summary and devkit outputs do not export a CodeCraft
 Device API origin. A platform gateway used for account-authenticated /openapi
 calls does not establish the Device-authenticated /deviceapi route. Until the

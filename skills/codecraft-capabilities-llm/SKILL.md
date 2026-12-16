@@ -2,7 +2,7 @@
 name: codecraft-capabilities-llm
 description: Call CodeCraft Gadgets Cloud for device text conversations, summarization, and streamed generation. Use for CodeCraft MCU/Linux text inference integration, device LLM calls, or API troubleshooting; ordinary writing does not require this skill.
 metadata:
-  version: "4.0.0"
+  version: "4.0.1"
   api-version: "v1"
 ---
 
