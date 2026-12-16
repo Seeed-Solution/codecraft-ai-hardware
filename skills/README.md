@@ -10,6 +10,7 @@ platforms/. Read [Skill rules](AGENTS.md) and [contract ownership](../docs/archi
 | --- | --- | --- |
 | Development workflows | `codecraft-development-*` | Discover, develop, configure, build, debug and validate hardware applications |
 | Cloud capabilities | `codecraft-capabilities-*` | ASR, TTS, text generation, image generation, MQTT connection planning, and OTA |
+| SenseCraft AI training | `sensecraft-ai-training` | Online classification / detection training via SenseCraft train-api (not DeviceKey `/deviceapi`) |
 
 Each Skill is a direct child directory with its own SKILL.md. Copy one complete
 Skill directory to install it. Repository tooling lives in
@@ -56,6 +57,16 @@ stops and installation remain separately authorized operations. See its
 Package inventory and the immutable import record live in repository tools,
 outside the installed Skill.
 
+## SenseCraft AI training
+
+Use [sensecraft-ai-training](sensecraft-ai-training/SKILL.md) when the user asks
+to collect a training dataset or train classification / object-detection models
+on SenseCraft AI (`sensecraft.seeed.cc/ai/training`). Follow
+[user-flow.md](sensecraft-ai-training/references/user-flow.md). Auth is browser
+Device Flow (same `client_id` as sensecraft-cli); the skill keeps a user JWT for
+`sensecraft-train-api`. Do not route training through sensecraft-cli Access Key
+commands or CodeCraft DeviceKey APIs. Copy the whole directory to install.
+
 ## External SenseCraft CLI
 
 Use the official Skill bundled with @seeed-studio/sensecraft-cli for platform
@@ -63,6 +74,7 @@ authentication, managed devices, telemetry, Hub, files, model libraries and clou
 deployment. Follow [setup and routing](../docs/development/sensecraft-cli.md).
 Install it outside this repository only when needed. Native development does
 not require it, and installation never authorizes a platform operation.
+Training jobs are not covered by that CLI — use `sensecraft-ai-training` above.
 
 ## Cloud capabilities
 
