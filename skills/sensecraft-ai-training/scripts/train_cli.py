@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""SenseCraft AI training CLI for agents. Stdlib only. Credentials never printed."""
+"""SenseCraft AI training CLI. Optional image, serial and TFJS runtimes are loaded on demand."""
 
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import mimetypes
 import os
 import sys
+import tempfile
 import time
 import uuid
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+import browser_training
+import training_data as dataset
 
 DEFAULT_AUTH_BASE = "https://sensecraft-auth.seeed.cc/authapi/"
 DEFAULT_TRAIN_API = "https://sensecraft-train-api.seeed.cc/"
@@ -50,7 +58,7 @@ FRAMEWORK = {
     "classification-recamera": 11,  # backend train via create_task v2
 }
 
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif"}
+AUTH_ERRORS = {"11101", "11102", "401"}
 
 
 def _die(msg: str, code: int = 1) -> None:
@@ -108,15 +116,21 @@ def _request(
             raw = resp.read().decode("utf-8", errors="replace")
             if not raw:
                 return {"code": 0, "data": None, "msg": ""}
-            return json.loads(raw)
+            try:
+                result = json.loads(raw)
+            except json.JSONDecodeError:
+                _die("Invalid JSON response from service.")
+            if not isinstance(result, dict):
+                _die("Invalid service response.")
+            return result
     except HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
         try:
             parsed = json.loads(body)
         except json.JSONDecodeError:
             parsed = {"code": e.code, "msg": body[:500], "data": None}
-        if "code" not in parsed:
-            parsed = {"code": e.code, "msg": parsed, "data": None}
+        if not isinstance(parsed, dict) or parsed.get("code") in (None, 0, "0"):
+            parsed = {"code": e.code, "msg": "HTTP request failed", "data": None}
         return parsed
     except URLError as e:
         _die(f"network error: {e}")
@@ -126,11 +140,11 @@ def _auth_headers(creds: Dict[str, Any]) -> Dict[str, str]:
     return {"Authorization": str(creds["token"])}
 
 
-def _maybe_refresh(creds: Dict[str, Any]) -> Dict[str, Any]:
-    """Refresh access token when refresh_token is present. Silent no-op if missing."""
+def _refresh(creds: Dict[str, Any]) -> bool:
+    """Only replay a rejected request after a successful credential change."""
     refresh = creds.get("refresh_token")
     if not refresh:
-        return creds
+        return False
     auth_base = creds.get("auth_base") or DEFAULT_AUTH_BASE
     appid = creds.get("appid") or DEFAULT_APPID
     url = _join(auth_base, "api/v1/auth/refreshToken") + "?" + urlencode(
@@ -139,18 +153,29 @@ def _maybe_refresh(creds: Dict[str, Any]) -> Dict[str, Any]:
     body = _request("GET", url, timeout=30)
     code = body.get("code")
     if code not in (0, "0"):
-        return creds
+        return False
     data = body.get("data") or {}
     token = data.get("token")
-    if not token:
-        return creds
+    if not token or token == creds["token"]:
+        return False
+    if data.get("user_id") is not None and str(data["user_id"]) != str(creds["user_id"]):
+        _die("Account changed. Repeat Device Flow.")
     creds["token"] = token
     if data.get("refresh_token"):
         creds["refresh_token"] = data["refresh_token"]
-    if data.get("user_id") is not None:
-        creds["user_id"] = str(data["user_id"])
     _save_creds(creds)
-    return creds
+    return True
+
+
+def _authorized_request(creds, method, url, *, timeout, data=None, content_type=None):
+    headers = _auth_headers(creds)
+    if content_type:
+        headers["Content-Type"] = content_type
+    result = _request(method, url, headers=headers, timeout=timeout, data=data)
+    if str(result.get("code")) in AUTH_ERRORS and _refresh(creds):
+        headers.update(_auth_headers(creds))
+        result = _request(method, url, headers=headers, timeout=timeout, data=data)
+    return result
 
 
 def _multipart(fields: List[Tuple[str, Any]], files: Optional[List[Tuple[str, str, bytes, str]]] = None) -> Tuple[bytes, str]:
@@ -233,14 +258,6 @@ def cmd_auth_init(args: argparse.Namespace) -> None:
     train_api = args.train_api or DEFAULT_TRAIN_API
     appid = args.appid or DEFAULT_APPID
 
-    if args.no_wait and args.device_code:
-        _die("use either --no-wait or --device-code, not both")
-    if not args.no_wait and not args.device_code:
-        _die(
-            "auth init requires --no-wait or --device-code "
-            "(same split flow as sensecraft-cli auth init)"
-        )
-
     if args.no_wait:
         url = _join(auth_base, "api/v1/auth/oauth/device")
         resp = _oauth_post(url, {"client_id": OAUTH_CLIENT_ID})
@@ -278,12 +295,10 @@ def cmd_auth_init(args: argparse.Namespace) -> None:
                 "ok": True,
                 "verification_url": verification_url,
                 "user_code": user_code,
-                "device_code": device_code,
                 "expires_in": resp.get("expires_in"),
                 "hint": (
                     "Show verification_url to the user unchanged and end this turn. "
-                    "After they authorize in the browser, run: "
-                    f"python3 scripts/train_cli.py auth init --device-code {device_code}"
+                    "After approval, run: python3 scripts/train_cli.py auth init --resume"
                 ),
             }
         )
@@ -297,6 +312,10 @@ def cmd_auth_init(args: argparse.Namespace) -> None:
             pending = json.loads(PENDING_DEVICE_FILE.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             pending = {}
+    if args.resume:
+        device_code = pending.get("device_code")
+        if not device_code:
+            _die("No pending authorization. Run auth init --no-wait.")
     auth_base = pending.get("auth_base") or auth_base
     train_api = pending.get("train_api") or train_api
     appid = pending.get("appid") or appid
@@ -381,10 +400,9 @@ def cmd_auth_init(args: argparse.Namespace) -> None:
 
 def cmd_auth_status(_: argparse.Namespace) -> None:
     creds = _load_creds()
-    creds = _maybe_refresh(creds)
     auth_base = creds.get("auth_base") or DEFAULT_AUTH_BASE
     url = _join(auth_base, "api/v1/user/getUserOrgInfo")
-    resp = _request("GET", url, headers=_auth_headers(creds), timeout=30)
+    resp = _authorized_request(creds, "GET", url, timeout=30)
     ok = resp.get("code") in (0, "0")
     data = resp.get("data") or {}
     _print(
@@ -414,13 +432,7 @@ def _train_get(creds: Dict[str, Any], path: str, params: Dict[str, Any]) -> Dict
     q = dict(params)
     q.setdefault("appid", creds.get("appid") or DEFAULT_APPID)
     url = _join(train_api, path) + "?" + urlencode(q, doseq=True)
-    resp = _request("GET", url, headers=_auth_headers(creds), timeout=60)
-    if resp.get("code") not in (0, "0"):
-        # one refresh retry on auth failure
-        creds2 = _maybe_refresh(creds)
-        if creds2.get("token") != creds.get("token"):
-            resp = _request("GET", url, headers=_auth_headers(creds2), timeout=60)
-    return resp
+    return _authorized_request(creds, "GET", url, timeout=60)
 
 
 def _train_post_multipart(
@@ -436,15 +448,7 @@ def _train_post_multipart(
     url = _join(train_api, path)
     if query:
         url += "?" + urlencode(query)
-    headers = _auth_headers(creds)
-    headers["Content-Type"] = ctype
-    resp = _request("POST", url, headers=headers, data=body, timeout=180)
-    if resp.get("code") not in (0, "0"):
-        creds2 = _maybe_refresh(creds)
-        if creds2.get("token") != creds.get("token"):
-            headers["Authorization"] = str(creds2["token"])
-            resp = _request("POST", url, headers=headers, data=body, timeout=180)
-    return resp
+    return _authorized_request(creds, "POST", url, data=body, content_type=ctype, timeout=180)
 
 
 def cmd_records(args: argparse.Namespace) -> None:
@@ -487,7 +491,7 @@ def _terminal_status(data: Dict[str, Any]) -> Optional[str]:
         if val is None:
             continue
         s = str(val).strip().lower()
-        if s in ("done", "error", "failed", "success"):
+        if s in ("done", "error", "failed", "success", "stopped", "canceled", "cancelled"):
             return "done" if s == "success" else s
     return None
 
@@ -500,21 +504,30 @@ def _wait_status(
     timeout_s: int,
     interval_s: float,
 ) -> Dict[str, Any]:
-    deadline = time.time() + timeout_s
+    if not model_id or timeout_s <= 0 or interval_s <= 0:
+        _die("Polling requires a model ID and a positive timeout and interval.")
+    deadline = time.monotonic() + timeout_s
     last: Dict[str, Any] = {}
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         params: Dict[str, Any] = {"user_id": creds["user_id"]}
         if model_id:
             params["model_id"] = model_id
         if framework is not None:
             params["framework_type"] = framework
         resp = _train_get(creds, "v1/api/train_status", params)
+        if resp.get("code") not in (0, "0"):
+            _die(f"train_status failed for {model_id}: {resp.get('code')} {resp.get('msg')}")
         data = resp.get("data") or {}
+        if not isinstance(data, dict) or not any(data.get(k) is not None for k in ("raw_status", "status")):
+            _die(f"Missing training status for {model_id}")
+        returned_id = data.get("modelId") or data.get("model_id")
+        if returned_id and str(returned_id) != str(model_id):
+            _die(f"Unexpected training task in status response for {model_id}")
         last = {"code": resp.get("code"), "data": data}
         terminal = _terminal_status(data)
         if terminal is not None:
             return last
-        time.sleep(interval_s)
+        time.sleep(min(interval_s, max(0, deadline - time.monotonic())))
     last["timeout"] = True
     return last
 
@@ -537,28 +550,19 @@ def cmd_wait(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
-def cmd_detect_quick(args: argparse.Namespace) -> None:
-    creds = _load_creds()
-    device = _resolve_device(args.device)
-    framework = FRAMEWORK["detection-quick"]
-    fields = [
-        ("prompt", args.prompt),
-        ("user_id", creds["user_id"]),
-        ("framework_type", framework),
-        ("device_type", device),
-    ]
-    resp = _train_post_multipart(creds, "v1/api/create_task", fields)
+def _finish_job(args, creds, resp, device, framework, **details):
     if resp.get("code") not in (0, "0"):
-        _die(f"create_task failed: {resp.get('code')} {resp.get('msg')}")
-    data = resp.get("data") or {}
-    model_id = data.get("model_id")
+        _die(f"Task submission failed: {resp.get('code')} {resp.get('msg')}")
+    data = resp.get("data")
+    if not isinstance(data, dict) or not data.get("model_id"):
+        _die("No model ID returned. Check records before creating another job.")
+    model_id = data["model_id"]
     out: Dict[str, Any] = {
         "ok": True,
         "model_id": model_id,
         "framework_type": framework,
         "device_type": device,
-        "prompt": args.prompt,
-        "create": data,
+        **details,
     }
     if args.wait:
         waited = _wait_status(
@@ -579,147 +583,49 @@ def cmd_detect_quick(args: argparse.Namespace) -> None:
     _print(out)
 
 
-def _image_size(path: Path) -> Tuple[int, int]:
-    """Return (width, height) for JPEG/PNG without third-party deps."""
-    import struct
-
-    raw = path.read_bytes()
-    if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n":
-        return struct.unpack(">II", raw[16:24])
-    if len(raw) >= 2 and raw[:2] == b"\xff\xd8":
-        i = 2
-        while i + 9 < len(raw):
-            if raw[i] != 0xFF:
-                break
-            marker = raw[i + 1]
-            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
-                height, width = struct.unpack(">HH", raw[i + 5 : i + 9])
-                return int(width), int(height)
-            if marker == 0xD9 or marker == 0xDA:
-                break
-            length = struct.unpack(">H", raw[i + 2 : i + 4])[0]
-            i += 2 + length
-    _die(f"cannot read image size (need jpeg/png): {path}")
-
-
-def build_detection_json(
-    image_dir: Path,
-    *,
-    class_name: str,
-    user_id: str,
-    max_images: Optional[int],
-) -> Dict[str, Any]:
-    """Console image-collect detection payload (framework 5).
-
-    pictures[].img is raw base64 (no data: prefix). Default rect = full frame.
-    """
-    if not image_dir.is_dir():
-        _die(f"image dir not found: {image_dir}")
-    files = sorted(
-        [
-            p
-            for p in image_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in IMAGE_EXTS and not p.name.startswith(".")
-        ],
-        key=lambda p: p.name,
-    )
-    if max_images is not None:
-        files = files[:max_images]
-    if len(files) < 10:
-        _die(f"need >=10 labeled images for detection-images; found {len(files)}")
-    pictures: List[Dict[str, Any]] = []
-    for path in files:
-        w, h = _image_size(path)
-        pictures.append(
-            {
-                "id": f"img{uuid.uuid4().hex}",
-                "img": _read_image_b64(path, strip_prefix=True),
-                "rects": [{"x": 0, "y": 0, "width": w, "height": h}],
-            }
-        )
-    return {"class": class_name, "user_id": user_id, "pictures": pictures}
-
-
-def cmd_detect_images(args: argparse.Namespace) -> None:
-    """Object detection train with labeled images (framework_type=5)."""
-    creds = _load_creds()
+def cmd_detect(args: argparse.Namespace) -> None:
     device = _resolve_device(args.device)
-    framework = FRAMEWORK["detection-images"]
+    # Console 6a414c4, detection.vue: both detection selectors have these three targets.
+    if device not in (36, 37, 41):
+        _die("Select a supported detection target: Grove Vision AI V2, Watcher or A1102.")
     prompt = args.prompt.strip()
-    if not prompt or prompt.isdigit():
+    if not dataset.valid_name(prompt) or prompt.isdigit():
         _die("prompt/class name must be non-empty and not pure digits")
 
-    if args.data_json:
-        payload = json.loads(Path(args.data_json).read_text(encoding="utf-8"))
-        pictures = payload.get("pictures") or []
-        labeled = [p for p in pictures if p.get("rects")]
-        if len(labeled) < 10:
-            _die(f"need >=10 labeled pictures in data_json; found {len(labeled)}")
-        payload.setdefault("class", prompt)
-        payload.setdefault("user_id", creds["user_id"])
-        payload["user_id"] = creds["user_id"]
-        if args.prompt:
-            payload["class"] = prompt
-    else:
-        if not args.dir:
-            _die("provide --dir (image folder) or --data-json")
-        payload = build_detection_json(
-            Path(args.dir),
-            class_name=prompt,
-            user_id=creds["user_id"],
-            max_images=args.max_images,
-        )
-
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    filename = f"{payload.get('class') or prompt}.json"
+    files = []
+    count = 0
+    framework = FRAMEWORK["detection-quick"]
+    if args.cmd == "detect-images":
+        framework = FRAMEWORK["detection-images"]
+        if args.data_json:
+            payload = json.loads(Path(args.data_json).read_text(encoding="utf-8"))
+        else:
+            payload = dataset.detection_payload(Path(args.dir), prompt, args.max_images)
+        dataset.validate_detection(payload, prompt)
+        count = len(payload["pictures"])
+        if args.check_only:
+            _print({"ok": True, "pictures": count, "class": prompt, "device_type": device})
+            return
+    creds = _load_creds()
+    if count:
+        raw = json.dumps({"class": prompt, "user_id": creds["user_id"], "pictures": payload["pictures"]}).encode()
+        files.append(("file", f"{prompt}.json", raw, "application/json"))
     fields = [
-        ("prompt", payload.get("class") or prompt),
+        ("prompt", prompt),
         ("user_id", creds["user_id"]),
         ("framework_type", framework),
         ("device_type", device),
     ]
-    files = [("file", filename, raw, "application/json")]
     resp = _train_post_multipart(creds, "v1/api/create_task", fields, files)
-    if resp.get("code") not in (0, "0"):
-        _die(f"create_task failed: {resp.get('code')} {resp.get('msg')}")
-    data = resp.get("data") or {}
-    model_id = data.get("model_id")
-    out: Dict[str, Any] = {
-        "ok": True,
-        "model_id": model_id,
-        "framework_type": framework,
-        "device_type": device,
-        "prompt": payload.get("class") or prompt,
-        "pictures": len(payload.get("pictures") or []),
-        "create": data,
-    }
-    if args.wait:
-        waited = _wait_status(
-            creds,
-            model_id=model_id,
-            framework=framework,
-            timeout_s=args.timeout,
-            interval_s=args.interval,
-        )
-        out["status"] = waited
-        terminal = _terminal_status(waited.get("data") or {})
-        out["terminal"] = terminal
-        out["ok"] = terminal == "done" and not waited.get("timeout")
-        _print(out)
-        if not out["ok"]:
-            raise SystemExit(1)
-        return
-    _print(out)
+    _finish_job(args, creds, resp, device, framework, prompt=prompt, pictures=count)
 
 
-def _read_image_b64(path: Path, strip_prefix: bool) -> str:
+def _read_image_b64(path: Path, strip_prefix: bool, seen: set) -> str:
     raw = path.read_bytes()
-    import base64
-
+    _, _, mime = dataset.inspect_image(raw, seen)
     b64 = base64.b64encode(raw).decode("ascii")
     if strip_prefix:
         return b64
-    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
     return f"data:{mime};base64,{b64}"
 
 
@@ -737,30 +643,26 @@ def build_dataset_json(
         _die(f"dataset dir not found: {dataset_dir}")
     classes: List[str] = []
     images: Dict[str, List[str]] = {}
-    # class = subdirectory name; preserve filesystem order then sort for stability
-    # Console requires order of classes array == training label index order.
-    subdirs = sorted(
-        [p for p in dataset_dir.iterdir() if p.is_dir() and not p.name.startswith(".")],
-        key=lambda p: p.name,
+    # For a capture session the shot list, not filesystem order, defines label indices.
+    plan = dataset.read_plan(dataset_dir)
+    if plan and plan["task"] != "classification":
+        raise ValueError("Expected a classification collection.")
+    names = plan["groups"] if plan else sorted(
+        p.name for p in dataset_dir.iterdir() if p.is_dir() and not p.name.startswith(".")
     )
+    subdirs = [dataset_dir / name for name in dataset.validate_groups(dataset_dir, names)]
+    seen = set()
     if len(subdirs) < 2:
-        _die("need at least 2 class subdirectories")
+        raise ValueError("Need at least two groups for classification.")
     for sub in subdirs:
-        files = sorted(
-            [
-                p
-                for p in sub.iterdir()
-                if p.is_file() and p.suffix.lower() in IMAGE_EXTS
-            ],
-            key=lambda p: p.name,
-        )
+        files = dataset.photos(sub)
         if max_per_class is not None:
             files = files[:max_per_class]
         if not files:
-            _die(f"class {sub.name!r} has no images")
+            raise ValueError(f"Class {sub.name!r} has no images.")
         classes.append(sub.name)
         images[sub.name] = [
-            _read_image_b64(p, strip_prefix=strip_prefix) for p in files
+            _read_image_b64(p, strip_prefix=strip_prefix, seen=seen) for p in files
         ]
     return {
         "userId": user_id,
@@ -805,28 +707,41 @@ def cmd_dataset_pack(args: argparse.Namespace) -> None:
     _print(summary)
 
 
-def cmd_classify_recamera(args: argparse.Namespace) -> None:
-    """Backend classification for reCamera (framework_type=11, device_type=40)."""
-    creds = _load_creds()
-    device = _resolve_device(args.device)
-    if device != 40:
-        _die("classify-recamera only supports device_type=40 (recamera)")
-    framework = FRAMEWORK["classification-recamera"]
+def _classification_input(args, user_id, minimum):
+    if args.epochs < 1 or args.batch_size < 1 or not 0 < args.learning_rate < float("inf"):
+        _die("Invalid training parameters.")
     if args.data_json:
         payload = json.loads(Path(args.data_json).read_text(encoding="utf-8"))
+        dataset.validate_classes(payload, minimum)
+        payload["userId"] = user_id
     else:
         payload = build_dataset_json(
             Path(args.dir),
-            user_id=str(creds["user_id"]),
+            user_id=user_id,
             epochs=args.epochs,
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
             strip_prefix=False,
             max_per_class=args.max_per_class,
         )
-    for cls, imgs in (payload.get("images") or {}).items():
-        if len(imgs) < 20:
-            _die(f"reCamera requires >=20 images per class; {cls!r} has {len(imgs)}")
+        for label, images in payload["images"].items():
+            if label.isdigit() or len(images) < minimum:
+                _die(f"{label}: use a nonnumeric label and at least {minimum} unique images.")
+    return payload
+
+
+def cmd_classify_recamera(args: argparse.Namespace) -> None:
+    device = _resolve_device(args.device)
+    if device != 40:
+        _die("classify-recamera only supports device_type=40 (recamera)")
+    framework = FRAMEWORK["classification-recamera"]
+    payload = _classification_input(args, "", 20)
+    if args.check_only:
+        _print({"ok": True, "classes": payload["classes"], "counts": {
+            label: len(images) for label, images in payload["images"].items()}})
+        return
+    creds = _load_creds()
+    payload["userId"] = creds["user_id"]
     raw = json.dumps(payload).encode("utf-8")
     file_id = f"{creds['user_id']}-{uuid.uuid4()}"
     filename = f"sensecraft-tf-{file_id}.json"
@@ -840,35 +755,63 @@ def cmd_classify_recamera(args: argparse.Namespace) -> None:
     ]
     files = [("data_json", filename, raw, "application/json")]
     resp = _train_post_multipart(creds, "v2/api/create_task", fields, files)
-    if resp.get("code") not in (0, "0"):
-        _die(f"create_task v2 failed: {resp.get('code')} {resp.get('msg')}")
-    data = resp.get("data") or {}
-    model_id = data.get("model_id")
-    out: Dict[str, Any] = {
-        "ok": True,
-        "model_id": model_id,
-        "framework_type": framework,
-        "device_type": device,
-        "classes": payload.get("classes"),
-        "create": data,
-    }
-    if args.wait:
-        waited = _wait_status(
-            creds,
-            model_id=model_id,
-            framework=framework,
-            timeout_s=args.timeout,
-            interval_s=args.interval,
-        )
-        out["status"] = waited
-        terminal = _terminal_status(waited.get("data") or {})
-        out["terminal"] = terminal
-        out["ok"] = terminal == "done" and not waited.get("timeout")
-        _print(out)
-        if not out["ok"]:
-            raise SystemExit(1)
+    _finish_job(args, creds, resp, device, framework, classes=payload["classes"])
+
+
+def watcher_input(root):
+    plan = dataset.read_plan(root)
+    if not plan or plan.get("device") != DEVICE_TYPES["watcher"]:
+        raise ValueError("Expected a Watcher collection.")
+    return build_dataset_json(root, user_id="", epochs=50, batch_size=16,
+                              learning_rate=0.001, strip_prefix=False, max_per_class=None)
+
+
+def cmd_convert_watcher(args: argparse.Namespace) -> None:
+    root = Path(args.dir)
+    payload = watcher_input(root)
+    path = root / browser_training.MODEL_FILE
+    if not path.is_file():
+        _die("Train the Watcher classifier in the local collection page first.")
+    model = json.loads(path.read_text(encoding="utf-8"))
+    weights = browser_training.validate(model, payload)
+    details = {"classes": payload["classes"], "validation": model["validation"]}
+    if args.check_only:
+        _print({"ok": True, **details})
         return
-    _print(out)
+
+    # Console trainModel.vue: the model and conversion file must share one ID.
+    creds = _load_creds()
+    suffix = f"{creds['user_id']}-{uuid.uuid4()}"
+    files = [
+        ("model.json", "model.json", json.dumps(model["topology"]).encode(), "application/json"),
+        ("model.weights.bin", "model.weights.bin", weights, "application/octet-stream"),
+    ]
+    uploaded = _train_post_multipart(creds, f"v1/api/upload_model/sensecraft-model-{suffix}", [], files)
+    if uploaded.get("code") not in (0, "0"):
+        _die(f"Model upload failed: {uploaded.get('code')}. Conversion was not submitted.")
+    payload.update(userId=creds["user_id"], metadata=model["metadata"])
+    framework, device = FRAMEWORK["classification-browser"], DEVICE_TYPES["watcher"]
+    fields = [("framework_type", framework), ("device_type", device)]
+    resp = _train_post_multipart(
+        creds, "v1/api/convert_by_json", fields,
+        [("file", f"sensecraft-tf-{suffix}.json", json.dumps(payload).encode(), "application/json")],
+        query={"user_id": creds["user_id"], "appid": creds["appid"], **dict(fields)},
+    )
+    _finish_job(args, creds, resp, device, framework, **details)
+
+
+def cmd_metrics(args: argparse.Namespace) -> None:
+    # Console 6a414c4 trainModel.vue getTrainingEpochMetrics, reCamera classification only.
+    creds = _load_creds()
+    response = _train_get(creds, "v1/api/get_training_epoch_metrics",
+                          {"model_id": args.model_id, "user_id": creds["user_id"], "limit": 2000})
+    if response.get("code") not in (0, "0"):
+        _die(f"Cannot read validation metrics: {response.get('code')}")
+    series = (response.get("data") or {}).get("series") or {}
+    if not series.get("val_acc"):
+        _die("No validation accuracy reported for this model.")
+    _print({"ok": True, "model_id": args.model_id, "validation_accuracy": series["val_acc"][-1],
+            "validation_loss": (series.get("val_loss") or [None])[-1]})
 
 
 def cmd_download(args: argparse.Namespace) -> None:
@@ -943,30 +886,197 @@ def cmd_delete(args: argparse.Namespace) -> None:
     _print({"ok": True, "data": resp.get("data"), "msg": resp.get("msg")})
 
 
+def cmd_collect_select(args: argparse.Namespace) -> None:
+    dataset.select_group(Path(args.dataset_dir).resolve(), args.group)
+    _print({"ok": True, "group": args.group})
+
+
+def cmd_capture_watcher(args: argparse.Namespace) -> None:
+    from watcher_capture import capture_watcher
+
+    root = Path(args.dataset_dir).resolve()
+    plan = dataset.read_plan(root)
+    if not plan or plan.get("source") != "device" or args.group not in plan["groups"]:
+        _die("Start a device collection with this group before sampling.")
+    dataset.select_group(root, args.group)
+    saved = skipped = 0
+    for jpeg in capture_watcher(args.port, args.count, args.interval):
+        try:
+            dataset.save_photo(root, plan["groups"], args.group, jpeg)
+            saved += 1
+        except dataset.DuplicateImage:
+            skipped += 1
+    _print({"ok": bool(saved), "group": args.group, "saved": saved, "duplicates": skipped})
+    if not saved:
+        raise SystemExit(1)
+
+
 def cmd_collect_serve(args: argparse.Namespace) -> None:
-    root = Path(__file__).resolve().parent.parent / "assets" / "collect"
-    if not (root / "index.html").is_file():
-        _die(f"missing collect page at {root / 'index.html'}")
+    assets = Path(__file__).resolve().parent.parent / "assets" / "collect"
+    # Only expose the agreed class folders, never the workspace or credentials.
+    root = Path(args.dataset_dir or tempfile.mkdtemp(prefix="sensecraft-")).resolve()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    previous = dataset.read_plan(root) or {}
+    task = args.task or previous.get("task", "classification")
+    source = args.source or previous.get("source", "computer")
+    device = _resolve_device(args.device) if args.device else previous.get("device")
+    goal = args.goal if args.goal is not None else previous.get("goal", 10 if task == "detection" else 20)
+    if type(goal) is not int or goal < 1:
+        _die("goal must be positive")
+    groups = dataset.validate_groups(root, args.group or previous.get("groups", ["Photos"]))
+    if task == "detection" and len(groups) != 1:
+        _die("Use one object group for detection.")
+    plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device}
+    watcher = task == "classification" and device == DEVICE_TYPES["watcher"]
+    captured: Dict[str, Path] = {}
+    lock = Lock()
 
-    class Handler(SimpleHTTPRequestHandler):
-        def __init__(self, *a, **kw):
-            super().__init__(*a, directory=str(root), **kw)
+    def add_group(name: str) -> None:
+        if task == "detection":
+            raise ValueError("Detection supports a single group.")
+        dataset.validate_groups(root, groups + [name])
+        (root / name).mkdir(mode=0o700, exist_ok=True)
+        dataset.write_json(root / dataset.PLAN, {**plan, "groups": groups + [name]})
+        groups.append(name)
+        dataset.select_group(root, name)
 
-        def log_message(self, fmt: str, *log_args: Any) -> None:
-            sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % log_args))
+    def photo_url(path: Path) -> str:
+        return "/photo/" + quote(f"{path.parent.name}/{path.name}") + f"?v={path.stat().st_mtime_ns}"
 
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    _print(
-        {
-            "ok": True,
-            "url": f"http://{args.host}:{args.port}/",
-            "hint": "Open in browser, capture classes, Export ZIP, then unpack into class folders for dataset pack",
-        }
-    )
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    def locate(url: str) -> Path:
+        parts = unquote(urlsplit(url).path).split("/")
+        if len(parts) == 4 and parts[1] == "photo" and parts[2] in groups:
+            path = root / parts[2] / parts[3]
+            if dataset.is_photo(path) and photo_url(path) == url:
+                return path
+        raise ValueError("Photo changed. Refresh the collection.")
+
+    def entry(path: Path) -> dict:
+        url = photo_url(path)
+        boxes = []
+        if task == "detection":
+            size, digest, _ = dataset.file_info(path)
+            boxes = dataset.read_boxes(path, digest, size)
+        return {"url": url, "removable": url in captured, "rects": boxes}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass  # Camera file names do not belong in terminal logs.
+
+        def reply(self, data: bytes, mime: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            # Image URLs include the file version; do not reload a whole batch after each shot.
+            self.send_header("Cache-Control", "private, max-age=60" if mime.startswith("image/") else "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except ConnectionError:
+                pass  # The tab closed or canceled a preview request.
+
+        def do_GET(self) -> None:
+            if self.headers.get("Host") != address:
+                return self.send_error(403)
+            route = unquote(urlsplit(self.path).path)
+            if route in ("/", "/index.html", "/collect.css", "/collect.js", "/watcher.js"):
+                asset = assets / (route[1:] or "index.html")
+                return self.reply(asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or "text/plain")
+            try:
+                if watcher and route.startswith("/runtime/"):
+                    return self.reply(*browser_training.asset(CONFIG_DIR / "browser-v1", route[len("/runtime/"):]))
+                if watcher and route == "/watcher-input":
+                    with lock:
+                        payload = watcher_input(root)
+                        payload["snapshot"] = browser_training.snapshot(payload)
+                    return self.reply(json.dumps(payload).encode(), "application/json")
+                if route == "/collection":
+                    with lock:
+                        items = []
+                        for group in groups:
+                            entries = [entry(path) for path in dataset.photos(root / group)]
+                            items.append({"name": group, "photos": entries})
+                        selection = json.loads((root / dataset.SELECTION).read_text(encoding="utf-8"))
+                    data = {**plan, "groups": items, "selection": selection}
+                    return self.reply(json.dumps(data).encode(), "application/json")
+                if route == "/sensecraft-dataset.zip":
+                    archive = io.BytesIO()
+                    with lock, zipfile.ZipFile(archive, "w") as bundle:
+                        bundle.writestr(dataset.PLAN, json.dumps(plan))
+                        for group in groups:
+                            for photo in dataset.photos(root / group):
+                                bundle.write(photo, f"{group}/{photo.name}")
+                                if task == "detection" and entry(photo)["rects"]:
+                                    boxes = dataset.annotation_file(photo)
+                                    bundle.write(boxes, f"{group}/{boxes.name}")
+                    return self.reply(archive.getvalue(), "application/zip")
+                if route.startswith("/photo/"):
+                    path = locate(self.path)
+                    return self.reply(path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/jpeg")
+            except ValueError as exc:
+                return self.reply(json.dumps({"error": str(exc)}).encode(), "application/json", 400)
+            except OSError:
+                return self.send_error(409)
+            self.send_error(404)
+
+        def do_POST(self) -> None:
+            if self.headers.get("Host") != address or self.headers.get("Origin") != f"http://{address}":
+                return self.send_error(403)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16 * 1024 * 1024:
+                    return self.send_error(413)
+                body = self.rfile.read(length)
+                with lock:
+                    if watcher and self.path == "/watcher-model":
+                        browser_training.save(root, json.loads(body), watcher_input(root))
+                    elif self.path == "/group":
+                        add_group(body.decode())
+                    elif self.path == "/annotations" and task == "detection":
+                        annotation = json.loads(body)
+                        if not isinstance(annotation, dict) or not isinstance(annotation.get("url"), str):
+                            raise ValueError("A photo URL is required.")
+                        path = locate(annotation["url"])
+                        size, digest, _ = dataset.inspect_image(path.read_bytes())
+                        rects = dataset.check_boxes(annotation.get("rects"), size)
+                        dataset.write_json(dataset.annotation_file(path), {"digest": digest, "rects": rects})
+                    elif self.path == "/remove":
+                        # Never delete an original supplied by the user or device.
+                        url = body.decode()
+                        path = captured.get(url)
+                        if not path or not dataset.is_photo(path) or photo_url(path) != url:
+                            return self.send_error(403)
+                        path.unlink()
+                        dataset.annotation_file(path).unlink(missing_ok=True)
+                        del captured[url]
+                    elif self.path.startswith("/capture/"):
+                        group = unquote(self.path[len("/capture/"):])
+                        path = dataset.save_photo(root, groups, group, body)
+                        captured[photo_url(path)] = path
+                    else:
+                        return self.send_error(404)
+                self.reply(b"{}", "application/json")
+            except ValueError as exc:
+                status = 409 if isinstance(exc, dataset.DuplicateImage) else 400
+                self.reply(json.dumps({"error": str(exc)}).encode(), "application/json", status)
+            except OSError:
+                self.send_error(400)
+
+    with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        address = f"{args.host}:{server.server_port}"
+        for name in groups:
+            (root / name).mkdir(mode=0o700, exist_ok=True)
+        dataset.write_json(root / dataset.PLAN, plan)
+        dataset.select_group(root, groups[0])
+        _print({"ok": True, "url": f"http://{address}/", "dataset_dir": str(root), "groups": groups})
+        sys.stdout.flush()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -979,8 +1089,10 @@ def build_parser() -> argparse.ArgumentParser:
         "init",
         help="Browser Device Flow (same as sensecraft-cli; never ask for password)",
     )
-    init.add_argument("--no-wait", action="store_true", help="Start device auth and exit")
-    init.add_argument("--device-code", default=None, help="Finish after browser approval")
+    flow = init.add_mutually_exclusive_group(required=True)
+    flow.add_argument("--no-wait", action="store_true", help="Start device auth and exit")
+    flow.add_argument("--resume", action="store_true", help="Finish pending authorization after approval")
+    flow.add_argument("--device-code", default=None, help=argparse.SUPPRESS)
     init.add_argument("--timeout", type=int, default=900, help="Poll timeout seconds")
     init.add_argument("--interval", type=float, default=3.0, help="Poll interval seconds")
     init.add_argument("--auth-base", default=None)
@@ -1016,25 +1128,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="YOLO-World quick detection (text prompt only; requires explicit user consent)",
     )
     dq.add_argument("--prompt", required=True)
-    dq.add_argument("--device", default="36")
+    dq.add_argument("--device", required=True)
+    dq.add_argument("--confirm-text-only", action="store_true", required=True)
     dq.add_argument("--wait", action="store_true")
     dq.add_argument("--timeout", type=int, default=600)
     dq.add_argument("--interval", type=float, default=5.0)
-    dq.set_defaults(func=cmd_detect_quick)
+    dq.set_defaults(func=cmd_detect)
 
     di = sub.add_parser(
         "detect-images",
         help="Object detection with labeled images (framework 5; >=10 images)",
     )
     di.add_argument("--prompt", required=True, help="object class name (not pure digits)")
-    di.add_argument("--dir", default=None, help="flat folder of jpeg/png; full-frame rects")
-    di.add_argument("--data-json", default=None, help="prebuilt Console detection JSON")
-    di.add_argument("--device", default="36")
+    detection_input = di.add_mutually_exclusive_group(required=True)
+    detection_input.add_argument("--dir", help="Annotated collection or flat folder with box sidecars")
+    detection_input.add_argument("--data-json", help="Prebuilt Console detection JSON")
+    di.add_argument("--device", required=True)
+    di.add_argument("--check-only", action="store_true", help="Validate without login or upload")
     di.add_argument("--max-images", type=int, default=None)
     di.add_argument("--wait", action="store_true")
     di.add_argument("--timeout", type=int, default=1800)
     di.add_argument("--interval", type=float, default=5.0)
-    di.set_defaults(func=cmd_detect_images)
+    di.set_defaults(func=cmd_detect)
 
     pack = sub.add_parser("dataset-pack", help="Build Console-compatible data_json from class folders")
     pack.add_argument("--dir", required=True)
@@ -1051,17 +1166,34 @@ def build_parser() -> argparse.ArgumentParser:
         "classify-recamera",
         help="Cloud classification train for reCamera (needs >=20 images/class)",
     )
-    cr.add_argument("--dir", default=None, help="dataset root with class subdirs")
-    cr.add_argument("--data-json", default=None, help="prebuilt data_json path")
     cr.add_argument("--device", default="40")
+    cr.add_argument("--check-only", action="store_true")
+    cr.set_defaults(func=cmd_classify_recamera)
+
+    source = cr.add_mutually_exclusive_group(required=True)
+    source.add_argument("--dir", help="Dataset root with class subdirectories")
+    source.add_argument("--data-json", help="Prebuilt data_json path")
     cr.add_argument("--epochs", type=int, default=50)
     cr.add_argument("--batch-size", type=int, default=16)
     cr.add_argument("--learning-rate", type=float, default=0.001)
-    cr.add_argument("--max-per-class", type=int, default=None)
+    cr.add_argument("--max-per-class", type=int)
     cr.add_argument("--wait", action="store_true")
     cr.add_argument("--timeout", type=int, default=1800)
     cr.add_argument("--interval", type=float, default=5.0)
-    cr.set_defaults(func=cmd_classify_recamera)
+
+    convert = sub.add_parser("convert-watcher", help="Validate or upload a browser-trained Watcher classifier")
+    convert.add_argument("--dir", required=True)
+    mode = convert.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check-only", action="store_true")
+    mode.add_argument("--confirm-upload", action="store_true", help="Send model and labeled images to SenseCraft")
+    convert.add_argument("--wait", action="store_true")
+    convert.add_argument("--timeout", type=int, default=1800)
+    convert.add_argument("--interval", type=float, default=5.0)
+    convert.set_defaults(func=cmd_convert_watcher)
+
+    metrics = sub.add_parser("metrics", help="Get reCamera classification validation metrics")
+    metrics.add_argument("--model-id", required=True)
+    metrics.set_defaults(func=cmd_metrics)
 
     dl = sub.add_parser("download")
     dl.add_argument("--model-id", required=True)
@@ -1078,10 +1210,28 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--framework", default=None)
     delete.set_defaults(func=cmd_delete)
 
-    serve = sub.add_parser("collect-serve", help="Serve local webcam capture page")
-    serve.add_argument("--host", default="127.0.0.1")
+    serve = sub.add_parser("collect-serve", help="Preview and collect images in a local dataset")
+    serve.add_argument("--host", choices=("127.0.0.1", "localhost"), default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--dataset-dir", help="Private dataset root; defaults to a new temporary directory")
+    serve.add_argument("--group", action="append", help="Planned group folder; repeat for each group")
+    serve.add_argument("--goal", type=int, help="Planned photos per group")
+    serve.add_argument("--source", choices=("computer", "device", "files"))
+    serve.add_argument("--task", choices=("classification", "detection"))
+    serve.add_argument("--device", help="Deployment target, independent of camera source")
     serve.set_defaults(func=cmd_collect_serve)
+
+    select = sub.add_parser("collect-select", help="Focus the next group in the collection page")
+    select.set_defaults(func=cmd_collect_select)
+    capture = sub.add_parser("capture-watcher", help="Capture a batch from a confirmed Watcher Himax port")
+    capture.add_argument("--port", required=True)
+    capture.add_argument("--confirm-device", action="store_true", required=True)
+    capture.add_argument("--count", type=int, default=1)
+    capture.add_argument("--interval", type=float, default=1.0)
+    capture.set_defaults(func=cmd_capture_watcher)
+    for command in (select, capture):
+        command.add_argument("--dataset-dir", required=True)
+        command.add_argument("--group", required=True)
 
     return p
 
@@ -1089,7 +1239,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    args.func(args)
+    try:
+        args.func(args)
+    except (ValueError, OSError) as exc:
+        _die(str(exc))
 
 
 if __name__ == "__main__":

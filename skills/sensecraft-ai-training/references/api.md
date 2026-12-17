@@ -1,6 +1,7 @@
 # SenseCraft AI training API
 
-Console source of truth: `website-sensecraft-console` `src/config/envApi.js` + `src/views/train/*`.
+Console reference: `website-sensecraft-console` at `6a414c4`, `src/config/envApi.js`,
+`src/views/train/components/trainModel.vue` and `src/views/train/detection.vue`.
 
 ## Hosts (prod)
 
@@ -41,8 +42,9 @@ Credentials file (default): `~/.config/sensecraft-ai-training/credentials.json`
 | Download | GET | `/v1/api/get_model` or `/v2/api/get_model` |
 | Stop | GET | `/v1/api/stop_task` |
 | Delete | GET | `/v1/api/del_model` |
-| Browser TF convert | POST | `/v1/api/convert_by_json` (not automated here) |
-| Browser TF upload | POST | `/v1/api/upload_model/{name}` (not automated here) |
+| Watcher browser model upload | POST multipart | `/v1/api/upload_model/{name}` |
+| Watcher conversion | POST multipart | `/v1/api/convert_by_json` |
+| reCamera validation | GET | `/v1/api/get_training_epoch_metrics` |
 
 ## framework_type
 
@@ -88,9 +90,20 @@ Credentials file (default): `~/.config/sensecraft-ai-training/credentials.json`
 }
 ```
 
-Class order in `classes` is the label index order. Do not sort names after packing.
+Class order in `classes` is the label index order. The local collection
+manifest preserves the shot list order. Do not sort names after packing.
 
-reCamera (`framework_type=11`) requires ≥20 images per class.
+- Watcher (`37`, `framework_type=1`): the local page trains with TFJS and
+  Teachable Machine. `convert-watcher --check-only` verifies the image and
+  label snapshot without login. After explicit upload approval, the CLI sends
+  `model.json` and `model.weights.bin` to `upload_model/sensecraft-model-{id}`.
+  Only on success, send `file` (`sensecraft-tf-{id}.json`, including `metadata`
+  and the labeled images with data URL prefixes) to `convert_by_json` using
+  the same `{id}`. Include device and framework in form and query, and
+  `user_id` in the query. Browser validation is not device evaluation.
+- reCamera (`40`, `framework_type=11`): cloud training requires ≥20 images
+  per class. Use `data_json` with data URL prefixes. Read `series.val_acc`
+  and `series.val_loss` from the epoch metrics endpoint when available.
 
 ## detection images JSON (framework_type=5)
 
@@ -111,7 +124,9 @@ Console `detection.vue` `sendJsonFile` shape. Multipart field name is `file`.
 ```
 
 - Need ≥10 pictures with non-empty `rects` (Console gate).
-- `rects` are pixel coordinates on the image; `train_cli.py detect-images --dir` uses full-frame rects when no custom boxes.
+- `rects` are original-image pixel coordinates. `detect-images --dir` requires
+  saved boxes matching each image digest. Missing, stale or invalid boxes
+  block submission. No full-frame boxes are synthesized.
 - Also send form fields: `prompt`, `user_id`, `framework_type=5`, `device_type`.
 
 ## Status polling

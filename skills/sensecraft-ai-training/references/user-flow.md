@@ -1,56 +1,56 @@
 # SenseCraft AI training — user flow
 
-Canonical end-to-end path for agents. Follow this; do not invent auth or train steps.
+For new datasets and training jobs, follow this order. For an existing job,
+go directly to the requested operation. See [SKILL.md](../SKILL.md) for commands
+and [api.md](api.md) for the training contracts.
 
 ```mermaid
 flowchart TD
-  A[用户: 帮我训练 / 识别某物体] --> B[加载 sensecraft-ai-training]
-  B --> C{auth status 已登录?}
-
-  C -->|否| D["auth init --no-wait"]
-  D --> E[把 verification_url 原样给用户]
-  E --> F[用户浏览器打开并点授权<br/>不收邮箱密码]
-  F --> G["auth init --device-code"]
-  G --> H[本机写入 credentials.json<br/>JWT + user_id]
-  C -->|是| I[继续]
-  H --> I
-
-  I --> J{任务类型?}
-
-  J -->|识别某物体 / 目标检测<br/>Watcher Grove XIAO 等| K{用户明确要求<br/>快速训练且不用采图?}
-  K -->|否 默认| N{已有 ≥10 张物体图?}
-  N -->|无| P["collect-serve 打开采集页"]
-  P --> Q[用户采集 / Export ZIP / 解压到 images/]
-  Q --> O
-  N -->|有| O["detect-images --prompt --dir --device --wait<br/>framework 5"]
-  O --> M
-
-  K -->|是 且已确认| L["detect-quick --wait<br/>framework 3 无图"]
+  A{Image source known?} -->|No| B["Ask: computer camera or device camera?<br/>Accept existing photos. Wait for the answer."]
+  A -->|Yes| C["Clarify the desired result only if unclear"]
+  B -->|Source chosen| C
+  C --> D["Agent proposes labels or boxes, shots and counts"]
+  D --> E["Check target support and agree on the plan"]
+  E -->|Planning only| Stop["Stop before execution"]
+  E -->|Proceed| Preview["Offer local photo preview with the agreed groups and counts"]
+  Preview --> F{Selected source}
+  F -->|Computer| G["Verify webcam and permission for local or browser capture"]
+  F -->|Device| H["Verify device and transfer path; confirm Watcher Himax port before sampling"]
+  F -->|Existing images| I["Inspect files and map them to the plan"]
+  G --> J{Capture available?}
+  H --> J
+  J -->|No| K["Explain blocker and wait for user direction"]
+  J -->|Yes| L["Coach one scene, wait for readiness, capture a batch"]
+  I --> M["Check images, labels or boxes and report usable counts"]
   L --> M
-
-  J -->|图像分类 reCamera| R{已有按类别分好的图片?}
-  R -->|有| S[类别子目录各 ≥20 张]
-  R -->|无| P2["collect-serve"]
-  P2 --> S
-  S --> T["classify-recamera --wait"]
-  T --> M
-
-  J -->|多类分类<br/>Grove / XIAO / Watcher| U[本 Skill 不自动训<br/>引导 Console 浏览器 TFJS]
-
-  M[sensecraft-train-api<br/>create_task → train_status] --> V{status}
-  V -->|done| W["download --model-id"]
-  V -->|error| X[回报错误 / 可 stop]
-  W --> Y[records 可选]
-  Y --> Z{要部署到设备?}
-  Z -->|是| AA[Console 或 sensecraft-cli<br/>本地刷机 L3]
-  Z -->|否| AB[结束]
+  M -->|Missing samples| F
+  M -->|Collection complete| N{Training requested?}
+  N -->|No| O["Keep the dataset local"]
+  N -->|Yes| P{Agreed route}
+  P -->|Watcher classification| W["Train in local preview and verify saved model against current groups and photos"]
+  W -->|Conversion requested| Q
+  W -->|Local only| O
+  P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
+  R["Explicitly requested and confirmed text-only training"] --> Q
+  Q --> S["Check auth; Device Flow only if needed"]
+  S --> T["Submit the agreed cloud training or Watcher conversion and poll status"]
+  T -->|done| U["Download model; deployment is separate"]
+  T -->|error or timeout| V["Report status and model ID"]
 ```
 
-## Agent checklist
+## Conversation boundaries
 
-1. Never ask for email/password; only Device Flow URL.
-2. CLI Access Key ≠ train-api auth; this skill keeps the Device Flow JWT.
-3. Concurrent train limit is typically 2.
-4. For “识别 X” / cup / Watcher recognition: **collect → detect-images**. Do not default to detect-quick.
-5. detect-quick only after explicit user consent that they want text-only quick train without images.
-6. Commands: see `SKILL.md`; API details: `api.md`.
+- A deployment target is not a capture choice. Never combine the source
+  question with authentication, links, class setup or training commands.
+- For a cup project, after the source is known, clarify whether the user
+  needs to know if a cup is present, which kind it is, or where it is.
+  Design the groups or boxes from that answer. Do not ask for label names.
+- Guide the next physical action only. The agent handles file organization,
+  progress checks and supported training steps. Do not ask the user to
+  complete an entire collection or training workflow and report back.
+- Share the local `collect-serve` URL for requested preview or agreed browser
+  training. Use `collect-select` to guide each batch. Watcher sampling writes
+  directly to the agreed group. Check saved boxes for every detection image.
+  Never open a browser or hand off to Console without an explicit request.
+  Device Flow approval is for login only. Watcher conversion sends the
+  trained model and labeled photos; local training alone sends neither.

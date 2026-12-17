@@ -1,53 +1,146 @@
 ---
 name: sensecraft-ai-training
 description: >-
-  Train SenseCraft AI models via Console train APIs: dataset capture/pack,
-  detection with labeled images (fw5), optional quick-train (fw3, consent only),
-  reCamera cloud classification, status/download. Use when the user asks to
-  collect a training dataset, train recognition/detection/classification on
-  SenseCraft AI, or automate sensecraft.seeed.cc/ai/training.
+  Guide SenseCraft AI dataset collection and recognition, detection or
+  classification training. Ask which camera to use first, design labels from
+  the user's goal, then coach one batch at a time. Use for SenseCraft AI
+  training requests, including sensecraft.seeed.cc/ai/training.
 ---
 
 # SenseCraft AI Training
 
-Automate the SenseCraft AI Console training flow (`website-sensecraft-console` → `sensecraft-train-api`) for agents. Does **not** use gadgets-cloud DeviceKey APIs.
+Read [the user flow](references/user-flow.md) before planning or executing.
+Guide the conversation in the user's language. Keep task selection, label
+design, file organization and training with the agent.
 
-## Scope
+## 1. Choose the image source first
 
-| In | Out |
-|---|---|
-| Browser Device Flow auth (same `client_id=sensecraft-cli` as sensecraft-cli) | Asking the user for email/password in chat |
-| Dataset pack + local capture page | Browser TFJS train for Grove/XIAO/Watcher classification (guide Console) |
-| Detection **with images** (`framework_type=5`) | Silent / default `detect-quick` for “识别 X” |
-| Detection quick-train (`framework_type=3`) **only if user explicitly agrees** | Local USB flash (L3 Console) |
-| reCamera cloud classification (`framework_type=11`) | Treating CLI Access Key as train-api auth |
+For a new image dataset or model, if the source is unknown, ask **only**
+whether to use the computer webcam or the device camera (name the user's
+device when known). Mention that existing photos can also be used. **End the
+turn.** Do not log in, start a server, access a camera, open a page, or
+choose labels or a training method yet.
 
-Train calls need a **user-center access token** (JWT). sensecraft-cli’s saved Access Key is for `/openapi` only and does **not** authorize `sensecraft-train-api`. This skill uses the same browser Device Flow as the CLI, then keeps the login JWT for training.
+- Owning, connecting or targeting a Watcher does not select its camera.
+  Reuse an explicit choice or supplied dataset. If the user changes the
+  source, stop the previous capture and keep the target and confirmed goal.
+- After the plan is agreed, offer a local preview so the user can see the
+  photos. Do not open a browser or hand off to Console without an explicit
+  request. A camera choice or login approval is not a request to open a page.
+  Do not edit the Skill to work around a missing capability.
+- Skip collection for status/download, or for explicitly requested and
+  confirmed text-only training. Never substitute `detect-quick` for missing
+  images, unsupported capture or failed training.
 
-## Working directory
+## 2. Design the dataset from the desired result
+
+Use the stated goal. If ambiguous, ask one practical question about what the
+device should report, not which algorithm or classes the user wants. A request
+to recognize a cup alone does not settle whether to report presence, distinguish
+kinds of cups, or locate each cup.
+
+- **Presence:** propose two scene labels, target present and target absent.
+  Include similar-looking objects and the same backgrounds without the target.
+- **Distinguishing types:** derive one label per requested distinction. Include
+  an other/empty scene only if the application must reject unrelated inputs.
+- **Location or count:** plan object boxes, not a background class. The image
+  detection command handles one object class. Do not silently merge classes.
+
+Explain the proposed groups, what goes into each and how many usable images
+are needed, in everyday language. Check the target's training support before
+collecting. Get agreement on the plan, then wait for readiness to capture.
+Respect planning-only requests. Do not force a different task to fit the CLI.
+
+## 3. Coach one batch at a time
+
+Run commands from the installed Skill root. Use a private Python 3.12
+environment with `python3 -m pip install Pillow==13.0.0` for images. Only
+Watcher serial capture also needs `python3 -m pip install pyserial==3.5`.
+Keep photos and model files in the approved private `WORKDIR`.
+
+- **Computer:** identify the selected local webcam and an available native
+  capture tool (such as FFmpeg). Use it after permission; verify a sample
+  frame from the intended camera before recording a batch.
+- **Device:** verify the device, connection and a supported way to retrieve
+  image bytes from its current firmware. Check device references and local
+  tools yourself; do not ask a beginner to identify a protocol or driver.
+  A serial port or capture log is not an image. Never assume USB webcam
+  support, flash firmware or switch cameras on the user's behalf.
+- **Existing photos:** inspect the supplied files locally and map them to the
+  plan. Request only missing or unusable shots.
+
+If the selected source is inaccessible, say exactly what is missing and ask
+for one action or observable detail, such as the version shown on the device.
+If no direct path is available, pause and ask whether to use another source.
+Never switch without the user's answer.
+
+### Local photo preview
+
+After agreement, use `collect-serve` for preview, Watcher sampling, box
+annotation or Watcher classification. Set `SOURCE` (`computer`, `device` or
+`files`), `TASK` (`classification` or `detection`), deployment `DEVICE_ID`
+and `GOAL` from the plan. Build `GROUPS_ARGS` as a shell array with one
+`--group` and its name per label, in order. Detection uses one object group.
+Do not ask the user to design or create groups.
 
 ```bash
-cd <this-skill-root>
-python3 scripts/train_cli.py --help
+python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL"
 ```
 
-Credentials: `~/.config/sensecraft-ai-training/credentials.json`  
-Override: `SENSECRAFT_AI_TRAINING_CONFIG`. Never print `token` / `refresh_token` / Access Key secrets.
+Share the returned local URL when preview or browser training is needed.
+Never open it automatically. The computer page can use the webcam after
+permission. Select the current `LABEL` for each batch with
+`python3 scripts/train_cli.py collect-select --dataset-dir "$WORKDIR/dataset" --group "$LABEL"`.
+Device mode watches files. For Watcher only, after permission and confirmation
+of the actual Himax `PORT`, start with `COUNT=1` and verify the JPEG before
+increasing the batch size. A matching USB identifier alone is insufficient.
 
-## User flow diagram
+```bash
+python3 scripts/train_cli.py capture-watcher --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --port "$PORT" --count "$COUNT" --confirm-device
+```
 
-Read [references/user-flow.md](references/user-flow.md) before running steps. It is the canonical end-to-end path (auth → collect → train → download → deploy handoff).
+Existing JPEG/PNG files in those folders appear automatically. Browser shots
+and imports are saved there too, so no ZIP handoff is needed. Keep coaching
+in chat. For detection, review each image, draw and save a tight box around
+every instance in the preview, or use verified existing annotations. Never
+invent boxes to pass validation.
 
-## Decision rules (mandatory)
+Give one concrete direction for the current group, wait for readiness, then
+capture a short batch into a private workspace. Check actual files for usable
+frames, duplicates, framing and variation. Report accepted/needed counts and
+guide changes in angle, distance, lighting or background before the next batch.
+Organize the files and verify labels or boxes yourself. Never count placeholder
+images or a user's acknowledgement as verified samples. For collection only,
+stop here without login or upload.
 
-1. **“识别 / 训练 / 杯子 / cup / 某物体” on Watcher / Grove / XIAO** → default path is **collect images → `detect-images` (framework 5)**. Do **not** call `detect-quick`.
-2. **`detect-quick`** is allowed **only** when the user explicitly asks for text-only / YOLO-World / “快速训练” / “不用采图” and confirms. Never propose it as the primary plan for a recognition project.
-3. Watcher **classification** (multi-class TFJS) cannot be auto-trained here → guide Console. Watcher **object recognition of one named thing** uses detection images (`device 37` + `detect-images`), not classification.
-4. Before any train call: confirm auth, confirm image count (≥10 labeled for fw5), confirm device id.
+## 4. Train only the agreed task
 
-## Agent workflow
+Use [the API reference](references/api.md) for device IDs and payloads.
+The capture camera does not change the deployment target. Watcher is `37`,
+not Grove Vision AI V2 (`36`). Choose **one** supported route:
 
-1. **Auth (CLI-style Device Flow — no password)**
+- Watcher classification (`37`, framework 1): train in the local collection
+  page using **Train Watcher in browser**. Aim for 20 varied photos per group;
+  at least two groups and two distinct photos each are needed for the split.
+  First use downloads the runtime and base weights. Training and validation
+  are local. Check the saved model with `convert-watcher --dir "$WORKDIR/dataset" --check-only`.
+  Conversion uploads **both the model and the labeled photos**. If the user
+  declines browser training or upload, stop at that boundary.
+- `detect-images` (framework 5): cloud detection for Watcher, Grove Vision AI
+  V2 or A1102. Use the annotated collection or `--data-json` with at least
+  10 unique images and verified object boxes.
+- `classify-recamera` (framework 11): reCamera (`40`) only, at least two
+  class folders with 20 or more usable images each.
+- Other classification targets are not implemented here. Explain this before
+  collection; never substitute detection or a different device.
+- `detect-quick` (framework 3): only after explicit confirmation of text-only
+  training without photos. State that no user images will be used.
+
+For cloud image training, run the selected command with `--check-only`
+instead of `--wait` before login. Confirm the target, reviewed dataset and
+authorization to upload and train or convert. `OBJECT` is the agreed object label.
+
+1. **Authenticate only when needed for a cloud operation.**
    ```bash
    python3 scripts/train_cli.py auth status
    ```
@@ -55,57 +148,42 @@ Read [references/user-flow.md](references/user-flow.md) before running steps. It
    ```bash
    python3 scripts/train_cli.py auth init --no-wait
    ```
-   Show `verification_url` unchanged, **end the turn**. After the user authorizes in the browser:
+   Show only `verification_url` unchanged for Device Flow approval; do not
+   open it automatically. **End the turn.** After approval, use the pending
+   device code locally:
    ```bash
-   python3 scripts/train_cli.py auth init --device-code <device_code>
+   python3 scripts/train_cli.py auth init --resume
    python3 scripts/train_cli.py auth status
    ```
-   Do **not** ask for email/password. Do **not** run bare interactive wizards that need a TTY password prompt.
-2. **Ask the user**: target device, object/class name, whether they already have ≥10 images. Do **not** default to quick-train.
-3. **Collect data** (required for recognition / detect-images)
-   - Flat folder of jpeg/png of the object (full-frame rects applied if no custom boxes).
-   - Or webcam:
-   ```bash
-   python3 scripts/train_cli.py collect-serve --port 8765
-   ```
-   Tell user to open the URL, capture, Export ZIP, unpack into `$WORKDIR/images/`.
-4. **Train**
-   - Detection with images (default for “识别 X”):
+   Never ask for passwords or expose tokens. The Device Flow JWT is stored
+   under `~/.config/sensecraft-ai-training/` or `SENSECRAFT_AI_TRAINING_CONFIG`.
+   Neither a sensecraft-cli Access Key nor a gadgets-cloud DeviceKey authorizes training.
+2. **Submit only the selected command.**
+   - Watcher classification conversion after successful local training:
      ```bash
-     python3 scripts/train_cli.py detect-images --prompt "cup" --dir "$WORKDIR/images" --device 37 --wait
+     python3 scripts/train_cli.py convert-watcher --dir "$WORKDIR/dataset" --confirm-upload --wait
+     ```
+   - Detection with verified annotations:
+     ```bash
+     python3 scripts/train_cli.py detect-images --prompt "$OBJECT" --dir "$WORKDIR/dataset" --device "$DEVICE_ID" --wait
      ```
    - Detection quick (consent only):
      ```bash
-     python3 scripts/train_cli.py detect-quick --prompt "cup" --device 37 --wait
+     python3 scripts/train_cli.py detect-quick --prompt "$OBJECT" --device "$DEVICE_ID" --confirm-text-only --wait
      ```
    - reCamera classification (≥20 images/class):
      ```bash
      python3 scripts/train_cli.py classify-recamera --dir "$WORKDIR/dataset" --wait
      ```
-5. **Download / cleanup**
+3. **Download only after `done`**, using the returned `MODEL_ID`.
    ```bash
-   python3 scripts/train_cli.py download --model-id <id> --out "$WORKDIR/model.bin"
+   python3 scripts/train_cli.py download --model-id "$MODEL_ID" --out "$WORKDIR/model.bin"
    python3 scripts/train_cli.py records
    ```
 
-Sensitive writes (`delete`, `stop`): confirm with the user first.
-
-## Device and framework cheatsheet
-
-See [references/api.md](references/api.md).
-
-- Image detection default device: Grove Vision AI V2 (`36`); Watcher uses `37`
-- Quick detection: same devices, **consent only**
-- Cloud classification: reCamera only (`40`, framework `11`)
-- Other classification devices use browser TFJS in Console — do not fake `convert_by_json` without a trained TFJS model
-
-## Rules
-
-1. Prefer this skill’s `train_cli.py` over scraping Console cookies or guessing URLs.
-2. Never log secrets. `auth status` must not print tokens.
-3. Do not call gadgets-cloud for training.
-4. After `--wait`, report terminal `status` (`done` / `error`) and `model_id` only.
-5. If auth fails with 11101/11102, re-run Device Flow (`auth init --no-wait`); do not invent tokens; do not ask for passwords.
-6. Train API concurrent limit is typically 2; if create returns remaining=0, wait for an undone job before starting another.
-7. sensecraft-cli Access Key auth is separate; do not claim CLI `auth info` alone is enough for train-api.
-8. Never tell the user “no images needed” unless they explicitly chose `detect-quick`.
+Report the actual status and model ID. For Watcher report the local validation
+result; for reCamera use `python3 scripts/train_cli.py metrics --model-id "$MODEL_ID"`.
+Report missing metrics as unavailable. A completed job does not establish
+recognition accuracy or deployment. Confirm `stop`, `delete` and device
+writes separately. For 11101/11102 repeat Device Flow, never scrape cookies.
+If concurrency remaining is zero, wait for an active job before submitting.
