@@ -89,10 +89,12 @@ annotation or Watcher classification. Set `SOURCE` (`computer`, `device` or
 `files`), `TASK` (`classification` or `detection`), deployment `DEVICE_ID`
 and `GOAL` from the plan. Build `GROUPS_ARGS` as a shell array with one
 `--group` and its name per label, in order. Detection uses one object group.
-Do not ask the user to design or create groups.
+Do not ask the user to design or create groups. Set `PAGE_LANG` to `zh` when the
+user writes in Chinese and `en` otherwise, so the collection and preview pages
+use the user's language.
 
 ```bash
-python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL"
+python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL" --lang "$PAGE_LANG"
 ```
 
 Share the collection URL before saving a batch. The user must watch the live
@@ -104,7 +106,7 @@ For Watcher, pass the confirmed Himax port to the same server so it keeps one
 serial session and shows the live picture:
 
 ```bash
-python3 scripts/train_cli.py collect-serve --source device --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" --himax-port "$PORT" "${GROUPS_ARGS[@]}" --goal "$GOAL"
+python3 scripts/train_cli.py collect-serve --source device --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" --himax-port "$PORT" "${GROUPS_ARGS[@]}" --goal "$GOAL" --lang "$PAGE_LANG"
 ```
 
 When the user can see the picture, record continuously into the current group.
@@ -137,10 +139,12 @@ starts the device or computer camera by itself and keeps classifying each new
 frame. Keep `collect-serve` running. Share the preview URL if it is not already
 open. Do not ask the user to click Train or Start preview.
 
-As soon as the preview is available, ask whether to upload the trained model
-and the labeled photos to SenseCraft and convert them for the device. Say what
-will be uploaded. **End the turn and wait.** Do not log in or upload before
-the user agrees.
+As soon as the preview is available, ask whether to **save the model to
+SenseCraft** (one question). Explain that this converts it for the device,
+stores it privately in the user's SenseCraft model library and lets the agent
+flash it later, and that the model and labeled photos are sent. Show the
+proposed model name, labels and target device. **End the turn and wait.** Do
+not log in or upload before the user agrees.
 
 ## 4. Train only the agreed task
 
@@ -152,8 +156,9 @@ not Grove Vision AI V2 (`36`). Choose **one** supported route:
   TFJS (auto when goals are met, or **Train Watcher in browser**). Aim for 20
   varied photos per group including the noise group; at least two groups and
   two distinct photos each are required. Then use live `/preview.html`. After
-  the user can see results, ask before `convert-watcher`. That upload sends
-  **both the model and the labeled photos**. If the user declines, stop.
+  the user can see results, ask whether to save to SenseCraft. Saving runs
+  `convert-watcher` (sends **both the model and the labeled photos**) and then
+  `save`. If the user declines, stop.
 - `detect-images` (framework 5): cloud detection for Watcher, Grove Vision AI
   V2 or A1102. Use the annotated collection or `--data-json` with at least
   10 unique images and verified object boxes.
@@ -203,11 +208,38 @@ authorization to upload and train or convert. `OBJECT` is the agreed object labe
      ```bash
      python3 scripts/train_cli.py classify-recamera --dir "$WORKDIR/dataset" --wait
      ```
-3. **Download only after `done`**, using the returned `MODEL_ID`.
+3. **Save to SenseCraft only after `done`**, using the returned `MODEL_ID`.
+   This is part of the approved save; do not ask again. `NAME` is a short
+   everyday name (at most 64 characters, e.g. "White cup check"). `FRAMEWORK`
+   and `DEVICE_ID` are the values used for the job. For a collection, pass
+   `--dir` so labels keep the trained order; otherwise repeat `--label`.
    ```bash
-   python3 scripts/train_cli.py download --model-id "$MODEL_ID" --out "$WORKDIR/model.bin"
-   python3 scripts/train_cli.py records
+   python3 scripts/train_cli.py save --model-id "$MODEL_ID" --device "$DEVICE_ID" --framework "$FRAMEWORK" --name "$NAME" --dir "$WORKDIR/dataset" --confirm-save
    ```
+   Report the model details from the output in plain language: name,
+   description, labels in order, task, target device, format and precision,
+   version, private visibility, `saved_model_id`, and the validation result.
+   It is saved in the user's library; the user does not need the website.
+   Do not tell the user to find, deploy or download the model on the website
+   unless they ask how to view it there.
+4. **Deploy (Watcher)** only when the user asks to put the model on the
+   device, or accepts your one-line offer after saving. Flashing is a device
+   write: confirm the Watcher and its Himax `PORT` (USB `1A86:55D2`) and get
+   explicit approval for this flash. Stop any `collect-serve` session holding
+   the port first. Show the plan without writing:
+   ```bash
+   python3 scripts/train_cli.py deploy-watcher --saved-id "$SAVED_ID" --port "$PORT"
+   ```
+   After approval, download from SenseCraft and flash the model partition:
+   ```bash
+   python3 scripts/train_cli.py deploy-watcher --saved-id "$SAVED_ID" --port "$PORT" --confirm-flash
+   ```
+   It writes only the model partition and model info. It does not erase the
+   chip or update firmware. Report the firmware version and the model ID,
+   name and labels the device reports. Do not claim recognition works until
+   the user observes it. If flashing fails, ask the user to replug USB before
+   one retry. Other targets: `download --model-id "$MODEL_ID" --out "$WORKDIR/model.bin"`
+   only; flashing them is not implemented here.
 
 Report the actual status and model ID. For Watcher report the local validation
 result; for reCamera use `python3 scripts/train_cli.py metrics --model-id "$MODEL_ID"`.

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Preview · SenseCraft</title>
+  <title data-i18n="previewTitle">Preview · SenseCraft</title>
   <link rel="stylesheet" href="collect.css">
+  <script defer src="i18n.js"></script>
   <script defer src="preview.js"></script>
 </head>
 <body class="preview-body">
@@ -16,20 +17,20 @@
         <circle cx="18" cy="18" r="4" fill="#96f4d0"/></svg>
       SenseCraft
     </div>
-    <a class="local row" href="/">← Collection</a>
+    <a class="local row" href="/" data-i18n="backCollection">← Collection</a>
   </div>
 </header>
 <main class="wrap preview-page">
   <div class="row heading">
-    <h1>Live preview</h1>
-    <button id="toggle" class="primary" disabled>Starting camera…</button>
+    <h1 data-i18n="livePreview">Live preview</h1>
+    <button id="toggle" class="primary" data-i18n="startingCamera" disabled>Starting camera…</button>
   </div>
   <p id="error" role="alert" hidden></p>
-  <section class="optic" aria-label="Live recognition">
+  <section class="optic" aria-label="Live recognition" data-i18n-label="liveRecognition">
     <canvas id="view"></canvas>
     <div class="reticle" aria-hidden="true"></div>
     <div class="hud-top row">
-      <span id="source">Connecting</span>
+      <span id="source" data-i18n="linking">Connecting</span>
       <span id="top"></span>
     </div>
     <div id="scores" class="hud-scores"></div>

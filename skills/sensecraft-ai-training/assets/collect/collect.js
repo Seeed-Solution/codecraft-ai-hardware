@@ -6,7 +6,7 @@ const review = $("review");
 const large = $("large");
 const boxes = $("boxes");
 let collection, current, preview, selectionRevision, busy = false, revision = 0;
-let edits = [], drawing, saving = false, autoTrainStarted = false;
+let edits = [], drawing, saving = false, autoTrainStarted = false, savedLocally = false, connectionLost = false;
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -29,7 +29,7 @@ function error(message) {
 }
 
 function boxCount(n) {
-  return `${n} box${n === 1 ? "" : "es"}`;
+  return plural("boxes", n);
 }
 
 function render() {
@@ -41,43 +41,41 @@ function render() {
   $("total").textContent = total;
   $("add").hidden = task === "detection";
   $("hint").textContent = task === "detection"
-    ? "Open each photo and draw a box around every target."
-    : "Collect the highlighted group or select one to review.";
+    ? t("hintDetect")
+    : t("hintClassify");
   const watcherTrain = task === "classification" && collection.device === 37;
   $("watcher").hidden = !watcherTrain;
   $("train").disabled = busy || !watcherTrain || groups.length < 2 ||
     groups.some(group => group.photos.length < 2);
-  $("train").textContent = collection.trained ? "Retrain Watcher in browser" : "Train Watcher in browser";
+  $("train").textContent = t(collection.trained ? "retrainWatcher" : "trainWatcher");
   $("export").disabled = busy || !total;
-  if (watcherTrain && collection.trained && $("training").textContent.indexOf("Saved locally") < 0) {
+  if (watcherTrain && collection.trained && !savedLocally) {
     const acc = collection.validation?.accuracy;
     $("training").textContent = acc == null
-      ? "Local model ready · Open preview"
-      : `Local model ready · Validation ${(acc * 100).toFixed(1)}% · Open preview`;
+      ? t("localReady")
+      : t("localReadyAcc", { acc: (acc * 100).toFixed(1) });
   }
   maybeAutoTrain();
-  $("source").textContent = { computer: "Computer camera", device: "Device photos", files: "Local photos" }[source];
+  $("source").textContent = t({ computer: "srcComputer", device: "srcDevice", files: "srcFiles" }[source]);
   $("source").classList.toggle("live", live);
   const deviceLive = source === "device" && $("latest").src.includes("/live.jpg");
   $("standby").hidden = live || deviceLive || Boolean(latest);
-  $("message").textContent = {
-    computer: "Start your camera and watch the picture while shooting.",
-    device: "The live picture appears here. Follow the prompt while shooting.",
-    files: "Import photos to start reviewing."
-  }[source];
+  $("message").textContent = t({ computer: "msgComputer", device: "msgDevice", files: "msgFiles" }[source]);
   $("latest").hidden = live || !(deviceLive || latest);
   if (source === "device") {
     $("cue").hidden = false;
-    $("cue").textContent = collection.live?.error || collection.live?.cue || "Waiting for the device picture.";
+    // The server sends cue keys; its device errors are technical, so show a translated hint.
+    const cue = collection.live?.cue;
+    $("cue").textContent = collection.live?.error ? t("deviceError") : cue ? t(cue) : t("waitDevicePicture");
   }
   $("record").hidden = source !== "device";
-  $("record").textContent = collection.live?.recording ? "Stop shooting" : "Keep shooting";
+  $("record").textContent = t(collection.live?.recording ? "stopShooting" : "keepShooting");
   $("record").disabled = busy;
   if (!live && latest && $("latest").getAttribute("src") !== latest.url) {
     $("latest").src = latest.url;
   }
   video.hidden = !live;
-  $("resolution").textContent = live ? `${video.videoWidth} × ${video.videoHeight}` : latest ? "Latest shot" : "";
+  $("resolution").textContent = live ? `${video.videoWidth} × ${video.videoHeight}` : latest ? t("latestShot") : "";
   $("start").hidden = !webcam || live;
   for (const id of ["stop", "burst", "shot"]) $(id).hidden = !live;
   for (const id of ["start", "burst", "shot", "import", "add"]) $(id).disabled = busy;
@@ -105,20 +103,20 @@ function render() {
   }));
 
   $("groupName").textContent = current.name;
-  $("count").textContent = `${current.photos.length} photo${current.photos.length === 1 ? "" : "s"}`;
+  $("count").textContent = plural("photos", current.photos.length);
   if (task === "detection") {
     const labeled = current.photos.filter(photo => photo.rects.length).length;
-    $("count").textContent += ` · ${labeled} labeled`;
+    $("count").textContent += t("labeled", { n: labeled });
   }
   $("empty").hidden = current.photos.length > 0;
   $("photos").replaceChildren(...current.photos.map((photo, i) => {
     const button = element("button", "", "photo");
     button.disabled = busy;
-    let label = `Review photo ${i + 1}`;
+    let label = t("reviewPhotoN", { n: i + 1 });
     button.append(image(photo), element("span", String(i + 1).padStart(3, "0")));
     if (task === "detection") {
       const n = photo.rects.length;
-      const badge = n ? boxCount(n) : "Unlabeled";
+      const badge = n ? boxCount(n) : t("unlabeled");
       button.append(element("span", badge, n ? "badge labeled" : "badge"));
       label += `, ${badge}`;
     }
@@ -145,14 +143,17 @@ async function refresh(select) {
   const response = await fetch("/collection");
   if (!response.ok) {
     const details = await response.json().catch(() => null);
-    throw new Error(details?.error || "Cannot read the local dataset. Check the collection folder.");
+    throw new Error(serverError(details, "cannotRead"));
   }
   const next = await response.json();
   if (request !== revision || review.open) return;
-  if ($("error").textContent.startsWith("Connection lost")) error("");
+  if (connectionLost) {
+    connectionLost = false;
+    error("");
+  }
   if (JSON.stringify(next) === JSON.stringify(collection)) return;
   if (JSON.stringify(next.groups) !== JSON.stringify(collection?.groups)) {
-    $("training").textContent = "Use at least two groups with two or more photos each. No upload.";
+    $("training").textContent = t("needGroups");
   }
   collection = next;
   current = next.groups.find(group => group.name === (select ?? current?.name)) || next.groups[0];
@@ -166,11 +167,9 @@ async function post(path, body, headers) {
   if (response.status === 200) return;
   const details = await response.json().catch(() => null);
   if (response.status === 409 && path.startsWith("/capture/")) {
-    return details?.error || "This photo is already in the dataset.";
+    return t("duplicate");
   }
-  throw new Error(details?.error || (path === "/group"
-    ? "Use a unique group name without path separators."
-    : "Could not save the change. Check the folder and file size (16 MB maximum)."));
+  throw new Error(serverError(details, path === "/group" ? "groupNameError" : "saveError"));
 }
 
 async function run(action) {
@@ -205,7 +204,7 @@ $("start").onclick = () => run(async () => {
     await video.play();
   } catch {
     stopCamera();
-    throw new Error("Camera unavailable. Allow camera access, close other camera apps or import photos.");
+    throw new Error(t("cameraUnavailable"));
   }
 });
 $("stop").onclick = () => {
@@ -218,11 +217,12 @@ async function runWatcherTrain() {
   const output = $("training");
   try {
     const validation = await trainWatcher(message => { output.textContent = message; });
-    output.textContent = `Saved locally · Validation accuracy ${(validation.accuracy * 100).toFixed(1)}% · Opening preview`;
+    savedLocally = true;
+    output.textContent = t("savedLocally", { acc: (validation.accuracy * 100).toFixed(1) });
     // After local training the user needs the live effect view; open it once.
     location.assign("/preview.html");
   } catch (err) {
-    output.textContent = "Training did not complete.";
+    output.textContent = t("trainingFailed");
     throw err;
   }
 }
@@ -240,36 +240,27 @@ $("train").onclick = () => run(runWatcherTrain);
 
 // Camera and file input share the same JPEG format and local group folders.
 async function save(batch, frame, width, height) {
-  if (!width || !height) throw new Error("No image available yet. Try again.");
+  if (!width || !height) throw new Error(t("noImage"));
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   canvas.getContext("2d").drawImage(frame, 0, 0);
   const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.94));
-  if (!jpeg) throw new Error("Could not encode this image.");
+  if (!jpeg) throw new Error(t("encodeFailed"));
   const duplicate = await post(`/capture/${encodeURIComponent(batch.group)}`, jpeg);
   if (duplicate) {
     batch.skipped++;
-    error(`Skipped ${batch.skipped} duplicate${batch.skipped === 1 ? "" : "s"}. ${duplicate}`);
+    error(`${plural("skipped", batch.skipped)} ${duplicate}`);
   }
 }
 
-const CUES = [
-  "Turn it slowly to the left",
-  "Turn it slowly to the right",
-  "Tilt it up",
-  "Tilt it down",
-  "Move a little closer",
-  "Move a little farther, but keep it easy to see",
-  "Slide it to the other side",
-  "Change the background"
-];
+const CUES = ["cue0", "cue1", "cue2", "cue3", "cue4", "cue5", "cue6", "cue7"];
 let stopBurst = false;
 
 function capture(count) {
   return run(async batch => {
     for (let i = 0; i < count && video.srcObject; i++) {
-      if (video.readyState < 2) throw new Error("Wait for the camera preview before capturing.");
+      if (video.readyState < 2) throw new Error(t("waitPreview"));
       $("status").textContent = `${i + 1} / ${count}`;
       await save(batch, video, video.videoWidth, video.videoHeight);
       await refresh();
@@ -285,8 +276,8 @@ function keepShooting() {
     let skipped = 0;
     $("cue").hidden = false;
     while (video.srcObject && !stopBurst && current.photos.length < collection.goal) {
-      if (video.readyState < 2) throw new Error("Wait for the camera preview before capturing.");
-      $("cue").textContent = CUES[cue % CUES.length];
+      if (video.readyState < 2) throw new Error(t("waitPreview"));
+      $("cue").textContent = t(CUES[cue % CUES.length]);
       $("status").textContent = `${current.photos.length} / ${collection.goal}`;
       await save(batch, video, video.videoWidth, video.videoHeight);
       if (batch.skipped !== skipped) {
@@ -321,7 +312,7 @@ $("files").onchange = () => run(async batch => {
   const files = Array.from($("files").files);
   $("files").value = "";
   for (const [i, file] of files.entries()) {
-    $("status").textContent = `Importing ${i + 1} / ${files.length}`;
+    $("status").textContent = t("importing", { i: i + 1, n: files.length });
     const bitmap = await createImageBitmap(file);
     try {
       await save(batch, bitmap, bitmap.width, bitmap.height);
@@ -332,7 +323,7 @@ $("files").onchange = () => run(async batch => {
   await refresh();
 });
 $("add").onclick = () => {
-  const name = prompt("Group name")?.trim();
+  const name = prompt(t("groupName"))?.trim();
   if (name) run(async () => {
     await post("/group", name);
     await refresh(name);
@@ -361,7 +352,7 @@ function updateReview() {
   $("save").disabled = locked || !changed;
   $("clear").disabled = locked || !rects.length || !large.naturalWidth;
   $("boxCount").textContent = boxCount(rects.length) +
-    (saving ? " · Saving…" : changed ? " · Unsaved" : "");
+    (saving ? t("saving") : changed ? t("unsaved") : "");
 }
 
 function box({ x, y, width, height }) {
@@ -438,7 +429,7 @@ $("save").onclick = async () => {
   const photo = current.photos[preview];
   const rects = edits.at(-1);
   if (!rects.every(fitsPhoto)) {
-    $("reviewError").textContent = "Some boxes do not fit this photo. Clear them and draw again.";
+    $("reviewError").textContent = t("boxesDontFit");
     return;
   }
   saving = true;
@@ -459,7 +450,7 @@ $("save").onclick = async () => {
 };
 
 function canLeave() {
-  return !saving && !drawing && (!hasChanges() || confirm("Discard unsaved boxes?"));
+  return !saving && !drawing && (!hasChanges() || confirm(t("discardBoxes")));
 }
 
 function showPhoto(index) {
@@ -486,7 +477,7 @@ large.onload = () => {
   redraw();
 };
 large.onerror = () => {
-  $("reviewError").textContent = "Could not load this photo. Close the preview and try again.";
+  $("reviewError").textContent = t("loadPhotoFailed");
 };
 $("prev").onclick = () => showPhoto(preview - 1);
 $("next").onclick = () => showPhoto(preview + 1);
@@ -507,7 +498,7 @@ review.onkeydown = event => {
   if (event.key === "ArrowRight") showPhoto(preview + 1);
 };
 $("remove").onclick = () => {
-  const message = hasChanges() ? "Remove this photo and discard unsaved boxes?" : "Remove this photo from the local dataset?";
+  const message = t(hasChanges() ? "removeDiscard" : "removeConfirm");
   if (!confirm(message)) return;
   const url = current.photos[preview].url;
   review.close();
@@ -528,7 +519,8 @@ async function watch() {
     try {
       await refresh();
     } catch (err) {
-      error(`Connection lost or dataset unavailable. ${err.message}`);
+      error(t("connectionLost", { msg: err.message }));
+      connectionLost = true;
     }
   }
   setTimeout(watch, 2000);

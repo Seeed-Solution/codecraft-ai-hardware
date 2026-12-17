@@ -15,7 +15,7 @@ function loadRuntime(name) {
     const script = document.createElement("script");
     script.src = `/runtime/${name}`;
     script.onload = resolve;
-    script.onerror = () => reject(new Error(`Could not load ${name}`));
+    script.onerror = () => reject(new Error(t("runtimeFailed", { name })));
     document.head.append(script);
   });
 }
@@ -89,13 +89,12 @@ async function grab() {
       video.srcObject = stream;
       await video.play();
     }
-    if (video.readyState < 2) throw new Error("Waiting for the computer camera.");
+    if (video.readyState < 2) throw new Error(t("waitComputerCamera"));
     return createImageBitmap(video);
   }
   const response = await fetch(`/live.jpg?v=${Date.now()}`);
   if (!response.ok) {
-    const details = await response.json().catch(() => null);
-    throw new Error(details?.error || "Waiting for the device camera.");
+    throw new Error(t("waitDeviceCamera"));
   }
   return createImageBitmap(await response.blob());
 }
@@ -106,7 +105,7 @@ async function tick() {
   try {
     bitmap = await grab();
     paint(bitmap);
-    $("source").textContent = collection.source === "device" ? "Watcher camera" : "Computer camera";
+    $("source").textContent = t(collection.source === "device" ? "watcherCamera" : "computerCamera");
     $("source").classList.add("live");
     error("");
     if (collection.task === "classification" && model && !inferring) {
@@ -139,18 +138,18 @@ async function loadModel() {
 async function start() {
   const response = await fetch("/collection");
   collection = await response.json();
-  if (!response.ok) throw new Error(collection.error || "Cannot read collection.");
+  if (!response.ok) throw new Error(serverError(collection, "readCollectionFailed"));
   if (!["computer", "device"].includes(collection.source)) {
-    throw new Error("Preview needs a computer camera or a connected device camera.");
+    throw new Error(t("previewNeedsCamera"));
   }
   running = true;
-  $("toggle").textContent = "Stop preview";
+  $("toggle").textContent = t("stopPreview");
   $("toggle").disabled = false;
   tick();
   try {
     await loadModel();
   } catch (err) {
-    error(`Camera is on. Model did not load: ${err.message}`);
+    error(t("modelFailed", { msg: err.message }));
   }
 }
 
@@ -162,8 +161,8 @@ function stop() {
   grab.video?.remove();
   grab.video = null;
   $("source").classList.remove("live");
-  $("source").textContent = "Idle";
-  $("toggle").textContent = "Start preview";
+  $("source").textContent = t("idle");
+  $("toggle").textContent = t("startPreview");
   model?.dispose?.();
   model = null;
 }
@@ -185,5 +184,5 @@ window.addEventListener("pagehide", stop);
 start().catch(err => {
   error(err.message);
   $("toggle").disabled = false;
-  if (!running) $("toggle").textContent = "Start preview";
+  if (!running) $("toggle").textContent = t("startPreview");
 });

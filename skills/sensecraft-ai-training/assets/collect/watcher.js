@@ -5,7 +5,7 @@ function loadRuntime(name) {
     const script = document.createElement("script");
     script.src = `/runtime/${name}`;
     script.onload = resolve;
-    script.onerror = () => reject(new Error(`Could not load ${name}. Check the local training server and network.`));
+    script.onerror = () => reject(new Error(t("runtimeFailed", { name })));
     document.head.append(script);
   });
 }
@@ -20,12 +20,12 @@ function encodeWeights(buffer) {
 }
 
 async function trainWatcher(progress) {
-  progress("Checking photos…");
+  progress(t("checkingPhotos"));
   const response = await fetch("/watcher-input");
   const input = await response.json();
   if (!response.ok) throw new Error(input.error);
 
-  progress("Loading the local training runtime…");
+  progress(t("loadingRuntime"));
   if (!window.tf) await loadRuntime("tf.min.js");
   if (!window.tmImage) await loadRuntime("teachablemachine-image.min.js");
   await tf.setBackend("cpu");
@@ -43,7 +43,7 @@ async function trainWatcher(progress) {
   for (const [i, label] of input.classes.entries()) {
     const images = input.images[label];
     for (const [j, source] of images.entries()) {
-      progress(`${label} · Preparing ${j + 1} / ${images.length}`);
+      progress(t("preparing", { label, i: j + 1, n: images.length }));
       const img = new Image();
       img.src = source;
       await img.decode();
@@ -59,7 +59,7 @@ async function trainWatcher(progress) {
   const trained = await model.train({ denseUnits: 100, epochs, learningRate, batchSize }, {
     onEpochEnd(epoch, logs) {
       validation = { accuracy: logs.val_acc, loss: logs.val_loss };
-      progress(`Training · Epoch ${epoch + 1} / ${epochs}`);
+      progress(t("epoch", { i: epoch + 1, n: epochs }));
     }
   });
   try {

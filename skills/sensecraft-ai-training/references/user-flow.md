@@ -29,15 +29,18 @@ flowchart TD
   N -->|Yes| P{Agreed route}
   P -->|Watcher classification| W["Auto-train in local page when goals are met"]
   W --> Prev["Preview opens the camera and classifies continuously"]
-  Prev --> Ask["Ask whether to upload the model and labeled photos"]
+  Prev --> Ask["Ask whether to save the model to SenseCraft (name, labels, device)"]
   Ask -->|Yes| Q
   Ask -->|No| O
   P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
   R["Explicitly requested and confirmed text-only training"] --> Q
   Q --> S["Check auth; Device Flow only if needed"]
   S --> T["Submit the agreed cloud training or Watcher conversion and poll status"]
-  T -->|done| U["Download model; deployment is separate"]
+  T -->|done| U["Save to the private SenseCraft library; report model details"]
   T -->|error or timeout| V["Report status and model ID"]
+  U --> X{Deploy to Watcher requested?}
+  X -->|Yes| Y["Confirm Himax port and flash approval; agent downloads and flashes"]
+  X -->|No| Z["Done; no website steps needed"]
 ```
 
 ## Conversation boundaries
@@ -58,8 +61,12 @@ flowchart TD
   continuous burst; do not take blind batches. After Watcher classification
   goals are met, the page auto-trains and opens `/preview.html`, which starts
   the camera and keeps inferring without another click. In that same update,
-  ask whether to upload the model and labeled photos to SenseCraft. Wait for
-  the answer before login or conversion. Check saved
+  ask whether to save the model to SenseCraft. Wait for the answer before
+  login or conversion. Check saved
   boxes for every detection image. Do not open a browser for login without an
   explicit request. Watcher conversion sends the trained model and labeled
   photos; local training alone sends neither.
+- "Save to SenseCraft" means convert, then `save` into the user's private
+  model library, then report the model details. Do not send the user to the
+  website's training history or deploy page. Deployment is done by the agent
+  with `deploy-watcher` after port confirmation and flash approval.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import mimetypes
@@ -28,6 +29,15 @@ import training_data as dataset
 DEFAULT_AUTH_BASE = "https://sensecraft-auth.seeed.cc/authapi/"
 DEFAULT_TRAIN_API = "https://sensecraft-train-api.seeed.cc/"
 DEFAULT_APPID = "131"
+DEFAULT_AI_API = "https://sensecraft.seeed.cc/aiserverapi/"
+# Console 6a414c4: constants/sensecraftModel.js and views/model/add.vue limits.
+MODEL_NAME_MAX = 64
+DESCRIPTION_MAX = 300
+# Console latestModel.vue getAdaptedsByDeviceType (training device -> model library devices).
+ADAPTEDS = {32: ["7"], 52: ["16"], 40: ["13"], 36: ["11", "12", "14"],
+            37: ["11", "12", "14"], 41: ["11", "12", "14"]}
+DEVICE_NAMES = {32: "XIAO ESP32S3 Sense", 36: "Grove Vision AI V2", 37: "SenseCAP Watcher",
+                40: "reCamera", 41: "SenseCAP A1102", 52: "ReSpeaker"}
 # Same OAuth client as sensecraft-cli (browser Device Flow; no password in chat)
 OAUTH_CLIENT_ID = "sensecraft-cli"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -59,6 +69,7 @@ FRAMEWORK = {
 }
 
 AUTH_ERRORS = {"11101", "11102", "401"}
+HTML_LANG = {"en": "en", "zh": "zh-CN"}
 CUES = (
     "Turn it slowly to the left",
     "Turn it slowly to the right",
@@ -117,6 +128,7 @@ def _load_creds() -> Dict[str, Any]:
     data.setdefault("auth_base", DEFAULT_AUTH_BASE)
     data.setdefault("train_api", DEFAULT_TRAIN_API)
     data.setdefault("appid", DEFAULT_APPID)
+    data.setdefault("ai_api", DEFAULT_AI_API)
     return data
 
 
@@ -942,6 +954,200 @@ def cmd_delete(args: argparse.Namespace) -> None:
     _print({"ok": True, "data": resp.get("data"), "msg": resp.get("msg")})
 
 
+def _ai_get(creds: Dict[str, Any], path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    q = {**params, "appid": creds.get("appid") or DEFAULT_APPID}
+    url = _join(creds.get("ai_api") or DEFAULT_AI_API, path) + "?" + urlencode(q)
+    return _authorized_request(creds, "GET", url, timeout=60)
+
+
+def _fetch_bytes(url: str, headers: Optional[Dict[str, str]] = None) -> bytes:
+    try:
+        with urlopen(Request(url, headers={"Accept": "*/*", **(headers or {})}), timeout=180) as resp:
+            raw = resp.read()
+    except (HTTPError, URLError):
+        _die("Model file download failed. Check the network and retry.")
+    if not raw:
+        _die("Downloaded model file is empty.")
+    return raw
+
+
+def _fetch_train_model(creds: Dict[str, Any], model_id: str, device: int) -> bytes:
+    # Console trainModelDownloadUtils.fetchTrainModelBlob: converted file for this device.
+    url = _join(creds.get("train_api") or DEFAULT_TRAIN_API, "v1/api/get_model") + "?" + urlencode({
+        "user_id": creds["user_id"], "model_id": model_id, "device_type": device,
+        "appid": creds.get("appid") or DEFAULT_APPID,
+    })
+    raw = _fetch_bytes(url, _auth_headers(creds))
+    if raw[:1] == b"{":
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            parsed = None
+        if isinstance(parsed, dict):
+            _die(f"Converted model is not available: {parsed.get('code')} {parsed.get('msg')}")
+    return raw
+
+
+def _task_for(framework: int) -> int:
+    # Console latestModel.vue deployFn: 2 classification, 1 detection, 6 audio.
+    if framework == FRAMEWORK["audio"]:
+        return 6
+    if framework in (FRAMEWORK["detection-quick"], FRAMEWORK["detection-images"]):
+        return 1
+    return 2
+
+
+def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
+    device = _resolve_device(args.device)
+    framework = _resolve_framework(args.framework)
+    if device not in ADAPTEDS:
+        _die("Saving is supported for Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense and reCamera.")
+    labels = [x.strip() for x in args.label or [] if x.strip()]
+    if args.dir:
+        plan = dataset.read_plan(Path(args.dir))
+        if not plan:
+            _die("No collection plan in --dir; pass --label in label-index order instead.")
+        labels = list(plan["groups"])
+    if not labels:
+        _die("Labels are required, in the same order as the trained model.")
+    name = (args.name or "").strip()
+    if not name or len(name) > MODEL_NAME_MAX:
+        _die(f"Model name must be 1-{MODEL_NAME_MAX} characters.")
+    task = _task_for(framework)
+    kind = {1: "Object detection", 2: "Image classification", 6: "Sound classification"}[task]
+    description = (args.description or "").strip() or (
+        f"{kind} for {DEVICE_NAMES[device]}. Labels: {', '.join(labels)}. "
+        f"Trained with SenseCraft AI training (job {args.model_id})."
+    )
+    if len(description) > DESCRIPTION_MAX:
+        _die(f"Description must be at most {DESCRIPTION_MAX} characters.")
+    return {
+        "name": name,
+        "description": description,
+        "labels": labels,
+        "task": kind,
+        "target_device": DEVICE_NAMES[device],
+        "device_type": device,
+        # Console trainModelSaveUtils: tflite for 32/36/37/41/52, cvimodel for reCamera.
+        "format": "cvimodel" if device == 40 else "TFLite",
+        "precision": "INT8",
+        "version": "1.0.0",
+        "visibility": "private (only your account)",
+        "training_job_id": args.model_id,
+        "_task": task,
+        "_model_format": 5 if device == 40 else 2,
+    }
+
+
+def _public(details: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in details.items() if not k.startswith("_")}
+
+
+def cmd_save(args: argparse.Namespace) -> None:
+    details = _save_details(args)
+    if not args.confirm_save:
+        _print({"ok": True, "confirm_required": True, "model": _public(details)})
+        return
+    creds = _load_creds()
+    device, model_id = details["device_type"], args.model_id
+    raw = _fetch_train_model(creds, model_id, device)
+    # Console trainModelSaveUtils.downloadAndUploadTrainModelFile: store the file, then create_model.
+    file_name = f"{model_id}_vela.tflite"
+    slot = _ai_get(creds, "user/acquire_file_url", {"file_name": file_name, "file_type": 2})
+    data = slot.get("data") or {}
+    if slot.get("code") not in (0, "0") or not data.get("upload_url") or not data.get("file_url"):
+        _die(f"Could not get a storage slot: {slot.get('code')} {slot.get('msg')}")
+    try:
+        with urlopen(Request(data["upload_url"], data=raw, method="PUT",
+                             headers={"Content-Type": "application/octet-stream"}), timeout=180):
+            pass
+    except (HTTPError, URLError):
+        _die("Model file upload failed. Nothing was saved.")
+    stored = _fetch_bytes(f"{data['file_url']}?timestamp={int(time.time() * 1000)}")
+    if len(stored) != len(raw):
+        _die("Uploaded model file could not be verified. Nothing was saved.")
+    body = {
+        "name": details["name"],
+        "description": details["description"],
+        "content": "",
+        "preparation": [],
+        "adapteds": ADAPTEDS[device],
+        "pic_url": "",
+        "task": details["_task"],
+        "labels": [{"object_id": i, "object_name": n} for i, n in enumerate(details["labels"])],
+        "file_url": data["file_url"],
+        "version": details["version"],
+        "checksum": hashlib.md5(raw).hexdigest(),
+        "be_public": 0,
+        "precision": "1",
+        "scenario": "1",
+        "model_format": details["_model_format"],
+    }
+    created = _authorized_request(
+        creds, "POST", _join(creds.get("ai_api") or DEFAULT_AI_API, "model/create_model"),
+        data=json.dumps(body).encode("utf-8"), content_type="application/json", timeout=60,
+    )
+    if created.get("code") not in (0, "0") or not created.get("data"):
+        _die(f"Save to SenseCraft failed: {created.get('code')} {created.get('msg')}")
+    saved_id = str(created["data"])
+    view = _ai_get(creds, "model/view_model", {"model_id": saved_id})
+    out = {"ok": True, "saved_model_id": saved_id, "model": _public(details), "bytes": len(raw)}
+    if view.get("code") in (0, "0") and isinstance(view.get("data"), dict):
+        out["model"]["name"] = view["data"].get("name") or details["name"]
+    _print(out)
+
+
+def cmd_deploy_watcher(args: argparse.Namespace) -> None:
+    import watcher_flash
+
+    creds = _load_creds()
+    # Console watcher/deploy.vue deployFn -> getModelFile -> getFile: library model by saved id.
+    view = _ai_get(creds, "model/view_model", {"model_id": args.saved_id})
+    detail = view.get("data") if view.get("code") in (0, "0") else None
+    if not isinstance(detail, dict):
+        _die(f"Saved model not found: {view.get('code')} {view.get('msg')}")
+    adapted = {str(x.get("id") if isinstance(x, dict) else x) for x in detail.get("adapteds") or []}
+    if adapted and not adapted & set(ADAPTEDS[DEVICE_TYPES["watcher"]]):
+        _die("This saved model is not for SenseCAP Watcher.")
+    classes = [x.get("object_name") for x in detail.get("labels") or []]
+    summary = {"saved_model_id": args.saved_id, "name": detail.get("name"),
+               "labels": classes, "target_device": DEVICE_NAMES[37], "port": args.port}
+    if not args.confirm_flash:
+        _print({"ok": True, "confirm_required": True, "deploy": summary})
+        return
+    applied = _ai_get(creds, "model/apply_model", {"model_id": args.saved_id})
+    try:
+        snapshot = json.loads((applied.get("data") or {}).get("model_snapshot") or "")
+        url = snapshot["arguments"]["url"]
+    except (TypeError, ValueError, KeyError):
+        _die(f"Saved model file is not available: {applied.get('code')} {applied.get('msg')}")
+    raw = _fetch_bytes(url)
+    info = {
+        "model_id": snapshot.get("model_id"),
+        "version": snapshot.get("version"),
+        "arguments": snapshot.get("arguments"),
+        "model_name": detail.get("name"),
+        "model_format": snapshot.get("model_format"),
+        "task": detail.get("task"),
+        "author": detail.get("author_name"),
+        "classes": classes,
+        "checksum": snapshot.get("checksum") or hashlib.md5(raw).hexdigest(),
+    }
+    last = [-1]
+
+    def progress(block: int, total: int) -> None:
+        step = block * 10 // max(1, total)
+        if step != last[0]:
+            last[0] = step
+            print(f"flashing {step * 10}%", file=sys.stderr, flush=True)
+
+    try:
+        result = watcher_flash.deploy_model(args.port, raw, info, progress)
+    except (ValueError, OSError) as e:
+        _die(str(e))
+    _print({"ok": True, "deploy": summary, "bytes": len(raw), "device": result})
+
+
 def cmd_collect_select(args: argparse.Namespace) -> None:
     dataset.select_group(Path(args.dataset_dir).resolve(), args.group)
     _print({"ok": True, "group": args.group})
@@ -994,7 +1200,10 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
     groups = dataset.validate_groups(root, args.group or previous.get("groups", ["Photos"]))
     if task == "detection" and len(groups) != 1:
         _die("Use one object group for detection.")
-    plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device}
+    lang = args.lang or previous.get("lang")
+    if lang not in HTML_LANG:
+        lang = "en"
+    plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device, "lang": lang}
     if args.himax_port or previous.get("port"):
         plan["port"] = args.himax_port or previous.get("port")
     watcher = task == "classification" and device == DEVICE_TYPES["watcher"]
@@ -1062,9 +1271,13 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                 return self.send_error(403)
             route = unquote(urlsplit(self.path).path)
             if route in ("/", "/index.html", "/collect.css", "/collect.js", "/watcher.js",
-                         "/preview.html", "/preview.js"):
+                         "/i18n.js", "/preview.html", "/preview.js"):
                 asset = assets / (route[1:] or "index.html")
-                return self.reply(asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or "text/plain")
+                data = asset.read_bytes()
+                if asset.suffix == ".html":
+                    # Pages read <html lang> before first paint to pick their text.
+                    data = data.replace(b'<html lang="en">', f'<html lang="{HTML_LANG[lang]}">'.encode(), 1)
+                return self.reply(data, mimetypes.guess_type(asset.name)[0] or "text/plain")
             try:
                 if watcher and route.startswith("/runtime/"):
                     return self.reply(*browser_training.asset(CONFIG_DIR / "browser-v1", route[len("/runtime/"):]))
@@ -1240,7 +1453,8 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                                     live["skipped"] += 1
                             else:
                                 changed = time.monotonic()
-                            live["cue"] = CUES[cue] if live["recording"] else "Watch the picture, then start shooting."
+                            # Keys are translated by the page (assets/collect/i18n.js).
+                            live["cue"] = f"cue{cue}" if live["recording"] else "watchThenShoot"
                         time.sleep(0.35)
             except Exception as exc:
                 with lock:
@@ -1396,6 +1610,23 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--framework", default=None)
     delete.set_defaults(func=cmd_delete)
 
+    save = sub.add_parser("save", help="Save a finished model to the user's SenseCraft model library")
+    save.add_argument("--model-id", required=True, help="Finished training or conversion job id")
+    save.add_argument("--device", required=True)
+    save.add_argument("--framework", required=True)
+    save.add_argument("--name", required=True)
+    save.add_argument("--description", help="Defaults to task, device and labels")
+    save.add_argument("--dir", help="Collection folder whose plan gives the label order")
+    save.add_argument("--label", action="append", help="Label in index order; repeat")
+    save.add_argument("--confirm-save", action="store_true", help="Without it, only print the details")
+    save.set_defaults(func=cmd_save)
+
+    deploy = sub.add_parser("deploy-watcher", help="Download a saved model and flash it to a confirmed Watcher")
+    deploy.add_argument("--saved-id", required=True, help="saved_model_id returned by save")
+    deploy.add_argument("--port", required=True, help="Confirmed Watcher Himax serial port")
+    deploy.add_argument("--confirm-flash", action="store_true", help="Without it, only print the plan")
+    deploy.set_defaults(func=cmd_deploy_watcher)
+
     serve = sub.add_parser("collect-serve", help="Preview and collect images in a local dataset")
     serve.add_argument("--host", choices=("127.0.0.1", "localhost"), default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
@@ -1406,6 +1637,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--task", choices=("classification", "detection"))
     serve.add_argument("--device", help="Deployment target, independent of camera source")
     serve.add_argument("--himax-port", help="Confirmed Watcher Himax serial port for the live picture")
+    serve.add_argument("--lang", choices=tuple(HTML_LANG), help="Page language; match the user's language")
     serve.set_defaults(func=cmd_collect_serve)
 
     record = sub.add_parser("collect-record", help="Start or stop continuous capture on the collection page")

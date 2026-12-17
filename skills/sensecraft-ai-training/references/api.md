@@ -9,7 +9,7 @@ Console reference: `website-sensecraft-console` at `6a414c4`, `src/config/envApi
 |---|---|
 | Auth | `https://sensecraft-auth.seeed.cc/authapi/` |
 | Train | `https://sensecraft-train-api.seeed.cc/` |
-| Console AI BFF | `https://sensecraft.seeed.cc/aiserverapi` (not required for train_cli) |
+| Console AI BFF | `https://sensecraft.seeed.cc/aiserverapi` (model library: `save`, `deploy-watcher`) |
 
 Test train host: `https://test-sensecraft-train-api.seeed.cc/`.
 
@@ -45,6 +45,37 @@ Credentials file (default): `~/.config/sensecraft-ai-training/credentials.json`
 | Watcher browser model upload | POST multipart | `/v1/api/upload_model/{name}` |
 | Watcher conversion | POST multipart | `/v1/api/convert_by_json` |
 | reCamera validation | GET | `/v1/api/get_training_epoch_metrics` |
+
+## Model library (save and deploy)
+
+Console `latestModel.vue` `saveFn`, `trainModelSaveUtils.js` and
+`sscma/watcher/deploy.vue`. Same `Authorization` header; GET adds `appid=131`.
+
+| Step | Method | Path |
+|---|---|---|
+| Converted file | GET | train `/v1/api/get_model?user_id&model_id&device_type` |
+| Storage slot | GET | `/user/acquire_file_url?file_name={model_id}_vela.tflite&file_type=2` → `upload_url`, `file_url` |
+| Store file | PUT | `upload_url`, `Content-Type: application/octet-stream`, no auth; then GET `file_url` to verify |
+| Save | POST JSON | `/model/create_model` → `data` is the saved model id |
+| Details | GET | `/model/view_model?model_id` |
+| Deploy file | GET | `/model/apply_model?model_id` → `model_snapshot` JSON with `arguments.url` |
+
+`create_model` body: `name` (≤64), `description` (≤300), `content: ""`,
+`preparation: []`, `adapteds` (Watcher/Grove/A1102 `["11","12","14"]`, XIAO
+`["7"]`, reCamera `["13"]`), `pic_url: ""`, `task` (2 classification, 1
+detection, 6 audio), `labels: [{object_id, object_name}]` in index order,
+`file_url`, `version: "1.0.0"`, `checksum` (MD5 hex), `be_public: 0`,
+`precision: "1"` (INT8), `scenario: "1"`, `model_format` (2 TFLite, 5 reCamera).
+
+Watcher flashing (`src/device/watcher.js`): 921600 baud; RTS low/high then
+send `1` until `Xmodem download and burn FW image`; send `1`; Xmodem-CRC
+128-byte blocks. First send the 128-byte offset block (`C0 5A`, little-endian
+`0x00A00000`, four zero bytes, `5A C0`, rest `FF`) and answer `n` to the end
+prompt, then send the model and answer `y`. After RTS reset: `AT+MODEL=4`,
+`AT+INFO=""`, `AT+STAT?`, `AT+INFO="<base64 JSON>"` (`model_id`, `version`,
+`arguments`, `model_name`, `model_format`, `task`, `author`, `classes`,
+`checksum`), up to five tries, verified with `AT+INFO?`. Console also updates
+firmware when the version differs; this Skill does not.
 
 ## framework_type
 
