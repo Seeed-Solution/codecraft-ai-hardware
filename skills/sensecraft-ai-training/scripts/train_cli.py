@@ -9,6 +9,7 @@ import hashlib
 import html
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -1782,6 +1783,93 @@ def cmd_collect_record(args: argparse.Namespace) -> None:
     _print({"ok": True, "recording": args.on, "group": args.group})
 
 
+def _pixel_boxes(rects, size) -> List[Dict[str, Any]]:
+    """Fraction-of-image boxes (0-1) to verified pixel boxes; estimating fractions needs no pixel counting."""
+    if not isinstance(rects, list) or not rects:
+        raise ValueError("Each annotated image needs at least one box.")
+    pixels = []
+    for box in rects:
+        if not isinstance(box, dict):
+            raise ValueError("Boxes require x, y, width and height fractions.")
+        values = []
+        for key in ("x", "y", "width", "height"):
+            value = box.get(key)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError("Boxes require finite x, y, width and height fractions.")
+            values.append(float(value))
+        x, y, w, h = values
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > 1 or y + h > 1:
+            raise ValueError("Box fractions must lie inside the image.")
+        px, py = round(x * size[0]), round(y * size[1])
+        pw = max(1, min(size[0] - px, round(w * size[0])))
+        ph = max(1, min(size[1] - py, round(h * size[1])))
+        pixels.append({"x": px, "y": py, "width": pw, "height": ph})
+    return dataset.check_boxes(pixels, size)
+
+
+def cmd_collect_annotate(args: argparse.Namespace) -> None:
+    """List detection photos (--check-only) or write boxes estimated by looking at them (--boxes).
+
+    Boxes in --boxes JSON are fractions of the image size, e.g.
+    [{"image": "abc.jpg", "rects": [{"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4}]}].
+    The user then only checks and fixes them on the collection page.
+    """
+    root = Path(args.dataset_dir).resolve()
+    plan = dataset.read_plan(root)
+    if not plan or plan["task"] != "detection":
+        _die("collect-annotate needs a detection collection started with collect-serve.")
+    group = args.group or plan["groups"][0]
+    if group not in plan["groups"]:
+        _die("Unknown group for this detection collection.")
+    paths = dataset.photos(root / group)
+
+    def status() -> List[Dict[str, Any]]:
+        items, seen = [], set()
+        for path in paths:
+            try:
+                size, digest, _ = dataset.inspect_image(path.read_bytes(), seen)
+                boxes = dataset.read_boxes(path, digest, size)
+                items.append({"image": path.name, "path": str(path), "size": list(size), "boxes": len(boxes)})
+            except ValueError as exc:
+                items.append({"image": path.name, "path": str(path), "error": str(exc)})
+        return items
+
+    if args.check_only:
+        items = status()
+        missing = [i["image"] for i in items if not i.get("boxes")]
+        _print({"ok": True, "group": group, "total": len(items), "missing": missing, "items": items})
+        return
+    try:
+        raw = sys.stdin.read() if args.boxes == "-" else Path(args.boxes).read_text(encoding="utf-8")
+        entries = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        _die(f"Could not read the boxes JSON: {exc}")
+    if not isinstance(entries, list):
+        _die("The boxes JSON must be a list of {image, rects} entries.")
+    by_name = {p.name: p for p in paths}
+    staged, seen_names = [], set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("image"), str):
+            _die("Each boxes entry needs an image file name.")
+        name = entry["image"]
+        if name in seen_names or name not in by_name:
+            _die(f"Unknown or repeated image in the boxes JSON: {name}")
+        seen_names.add(name)
+        path = by_name[name]
+        size, digest, _ = dataset.inspect_image(path.read_bytes())
+        existed = bool(dataset.read_boxes(path, digest, size))
+        staged.append((path, _pixel_boxes(entry.get("rects"), size), existed))
+    total = replaced = 0
+    for path, pixels, existed in staged:
+        dataset.save_boxes(path, pixels)
+        total += len(pixels)
+        replaced += existed
+    missing = [i["image"] for i in status() if not i.get("boxes")]
+    _print({"ok": True, "group": group, "annotated": len(staged), "boxes": total, "replaced": replaced,
+            "missing": missing,
+            "next": "Ask the user to open the photos on the collection page and fix or delete wrong boxes."})
+
+
 def _device_audio_chunks(device: int, port: str, stop: Event):
     """Yield 44.1 kHz float chunks from a confirmed device microphone."""
     import audio_data
@@ -2517,6 +2605,18 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (select, capture):
         command.add_argument("--dataset-dir", required=True)
         command.add_argument("--group", required=True)
+
+    annotate = sub.add_parser(
+        "collect-annotate",
+        help="Detection: list photos needing boxes, or write boxes estimated from the photos (fractions 0-1)")
+    annotate.add_argument("--dataset-dir", required=True)
+    annotate.add_argument("--group", help="Object group; defaults to the collection's only group")
+    annotate_mode = annotate.add_mutually_exclusive_group(required=True)
+    annotate_mode.add_argument("--check-only", action="store_true",
+                               help="List photos, sizes and current box counts; writes nothing")
+    annotate_mode.add_argument("--boxes", metavar="FILE",
+                               help="JSON [{image, rects:[{x,y,width,height} fractions]}]; - reads stdin")
+    annotate.set_defaults(func=cmd_collect_annotate)
 
     return p
 

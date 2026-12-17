@@ -174,6 +174,16 @@ def read_boxes(path, digest, size):
     return check_boxes(data["rects"], size) if data.get("digest") == digest else []
 
 
+def save_boxes(path, rects):
+    """Write verified pixel boxes for one photo, the same sidecar the review page saves."""
+    size, digest, _ = inspect_image(path.read_bytes())
+    rects = check_boxes(rects, size)
+    if not rects:
+        raise ValueError("Boxes must not be empty.")
+    write_json(annotation_file(path), {"digest": digest, "rects": rects})
+    return rects
+
+
 def detection_payload(folder, label, limit=None):
     plan = read_plan(folder)
     if plan:

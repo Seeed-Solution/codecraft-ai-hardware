@@ -175,9 +175,32 @@ one-second sound samples from a device collection.
 
 Existing JPEG/PNG files in those folders appear automatically, and browser
 shots are saved there too, so no ZIP handoff is needed. Keep coaching
-in chat. For detection, review each image, draw and save a tight box around
-every instance in the preview, or use verified existing annotations. Never
-invent boxes to pass validation.
+in chat. Handle the files yourself: delete unusable frames (blurry,
+duplicated, target out of frame) together with their `.boxes.json` sidecars,
+and never count them as samples.
+
+For **detection** you draw the boxes; the user only checks them:
+
+1. List the photos and their current boxes:
+   ```bash
+   python3 scripts/train_cli.py collect-annotate --dataset-dir "$WORKDIR/dataset" --check-only
+   ```
+2. Open every listed photo yourself. For each image, estimate one tight box
+   per instance as fractions of the image width and height (`x`, `y`,
+   `width`, `height`, each 0-1), then write them all at once:
+   ```bash
+   python3 scripts/train_cli.py collect-annotate --dataset-dir "$WORKDIR/dataset" --boxes "$WORKDIR/boxes.json"
+   ```
+   The file holds `[{"image": "name.jpg", "rects": [{"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4}]}]`.
+   It converts fractions to pixels, validates every box, and saves the same
+   sidecars the page uses; rerunning replaces your earlier boxes.
+3. Ask the user to open the photos on the page and only fix, move or delete
+   wrong boxes and add missed ones. Report the counts from the missing list;
+   images still listed there have no box yet.
+
+Never invent boxes on photos you have not looked at, and never pass a photo
+you judge unusable: say so in chat and shoot another frame instead. A box is
+verified only by your own look at the image plus the user's check.
 
 Give one concrete direction, then keep shooting while the page prompts the next
 angle. Check saved files for usable frames, duplicates, framing and variation.

@@ -121,6 +121,21 @@ session (Console `src/views/sscma/index.js` and `components/audioPreview.vue`):
 Label names come from the saved model, or from the device INFO `classes`.
 `AT+BREAK` stops the stream when the page time ends.
 
+### Detection annotation sidecars
+
+Each labeled photo keeps its boxes in `.<name>.boxes.json` next to it:
+`{"digest": ..., "rects": [{"x", "y", "width", "height"}]}` in pixels, where
+`digest` is the `training_data.inspect_image` SHA-256 of size + RGB bytes, so
+replacing the image invalidates its boxes. The collection page loads these
+rects into its editor; saving writes the same sidecar.
+
+`collect-annotate` is the agent-side writer: `--check-only` lists each photo
+with size and current box count, and `--boxes FILE` accepts
+`[{"image": "name.jpg", "rects": [{"x", "y", "width", "height"}]}]` with
+fractions of the image size (0-1), converts them to pixels, validates with
+the same checks as the page, and writes the sidecars. Rerunning replaces an
+image's boxes; the output lists images still missing boxes.
+
 ### reCamera and reCamera Pro deploy
 
 - reCamera `40` (`CreateApplicationDialog.gotoWorkspace`): open

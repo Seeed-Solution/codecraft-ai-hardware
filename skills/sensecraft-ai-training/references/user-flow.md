@@ -27,7 +27,10 @@ flowchart TD
   I --> M["Check images, sounds, labels or boxes and report usable counts"]
   L --> M
   M -->|Missing samples| F
-  M -->|Collection complete| N{Training requested?}
+  M -->|Detection collection complete| AN["Agent looks at each photo and writes tight boxes (collect-annotate)"]
+  AN --> RV["Page shows the boxes; user fixes or deletes wrong ones and adds missed ones"]
+  RV --> N{Training requested?}
+  M -->|Classification or sound complete| N
   N -->|No| O["Keep the dataset local"]
   N -->|Yes| P{Agreed route}
   P -->|Browser image or sound classification| W["Auto-train in local page when goals are met"]
@@ -65,6 +68,12 @@ flowchart TD
 - Guide the next physical action only. The agent handles file organization,
   progress checks and supported training steps. Do not ask the user to
   complete an entire collection or training workflow and report back.
+- The agent does the file and label work itself and the user only checks it:
+  it deletes unusable or duplicate frames (with their sidecars), and for
+  detection it looks at every photo and writes the boxes with
+  `collect-annotate` (fractions converted to pixels and validated). The user
+  then only reviews those boxes on the page, fixing or deleting wrong ones
+  and adding missed ones. Never ask the user to draw the first box.
 - Share the local `collect-serve` URL before capture so the user can see the
   live picture or waveform and follow its prompts. The page has no operation
   buttons: the user only moves the object or camera, and the agent switches
