@@ -11,6 +11,7 @@ from pathlib import Path
 
 PLAN = ".sensecraft-collection.json"
 SELECTION = ".sensecraft-selection.json"
+RECORD = ".sensecraft-record.json"
 
 
 def write_json(path, value):

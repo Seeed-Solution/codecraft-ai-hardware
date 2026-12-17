@@ -95,18 +95,28 @@ Do not ask the user to design or create groups.
 python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL"
 ```
 
-Share the returned local collection URL when the user needs to see photos.
-Do not open a browser for collection or login without an explicit request.
-`--goal` is the photo count per group, not a free-text objective. Select the
+Share the collection URL before saving a batch. The user must watch the live
+picture on that page; do not capture blindly. Do not open a browser for login
+without an explicit request. `--goal` is the photo count per group. Select the
 current `LABEL` with
 `python3 scripts/train_cli.py collect-select --dataset-dir "$WORKDIR/dataset" --group "$LABEL"`.
-Device mode watches files. For Watcher only, after permission and confirmation
-of the actual Himax `PORT`, start with `COUNT=1` and verify the JPEG before
-increasing the batch size. A matching USB identifier alone is insufficient.
+For Watcher, pass the confirmed Himax port to the same server so it keeps one
+serial session and shows the live picture:
 
 ```bash
-python3 scripts/train_cli.py capture-watcher --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --port "$PORT" --count "$COUNT" --confirm-device
+python3 scripts/train_cli.py collect-serve --source device --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" --himax-port "$PORT" "${GROUPS_ARGS[@]}" --goal "$GOAL"
 ```
+
+When the user can see the picture, record continuously into the current group.
+The page tells them to turn, tilt, and move while it skips duplicate frames.
+
+```bash
+python3 scripts/train_cli.py collect-record --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --on
+```
+
+Stop with `--off` when the group reaches its goal or the user asks to stop.
+Do not run `capture-watcher` during this live session; it would open the same
+port again and reset the camera.
 
 Existing JPEG/PNG files in those folders appear automatically. Browser shots
 and imports are saved there too, so no ZIP handoff is needed. Keep coaching
@@ -114,19 +124,23 @@ in chat. For detection, review each image, draw and save a tight box around
 every instance in the preview, or use verified existing annotations. Never
 invent boxes to pass validation.
 
-Give one concrete direction for the current group, wait for readiness, then
-capture a short batch into a private workspace. Check actual files for usable
-frames, duplicates, framing and variation. Report accepted/needed counts and
-guide changes in angle, distance, lighting or background before the next batch.
+Give one concrete direction, then keep shooting while the page prompts the next
+angle. Check saved files for usable frames, duplicates, framing and variation.
+Report accepted/needed counts before switching groups.
 Organize the files and verify labels or boxes yourself. Never count placeholder
 images or a user's acknowledgement as verified samples. For collection only,
 stop here without login or upload.
 
 When every agreed group reaches `--goal` on a Watcher classification page,
-the page **auto-starts** browser training, then opens `/preview.html` for a
-Console-style live preview (device or computer frame plus class scores). Keep
-`collect-serve` running through preview. Share the preview URL if the page is
-not already open. Do not ask the user to click Train when auto-train applies.
+the page **auto-starts** browser training, then opens `/preview.html`. That page
+starts the device or computer camera by itself and keeps classifying each new
+frame. Keep `collect-serve` running. Share the preview URL if it is not already
+open. Do not ask the user to click Train or Start preview.
+
+As soon as the preview is available, ask whether to upload the trained model
+and the labeled photos to SenseCraft and convert them for the device. Say what
+will be uploaded. **End the turn and wait.** Do not log in or upload before
+the user agrees.
 
 ## 4. Train only the agreed task
 
@@ -137,10 +151,9 @@ not Grove Vision AI V2 (`36`). Choose **one** supported route:
 - Watcher classification (`37`, framework 1): local collection page trains with
   TFJS (auto when goals are met, or **Train Watcher in browser**). Aim for 20
   varied photos per group including the noise group; at least two groups and
-  two distinct photos each are required. Then use live `/preview.html`. Check
-  with `convert-watcher --dir "$WORKDIR/dataset" --check-only`. Conversion
-  uploads **both the model and the labeled photos**. If the user declines
-  upload, stop at that boundary.
+  two distinct photos each are required. Then use live `/preview.html`. After
+  the user can see results, ask before `convert-watcher`. That upload sends
+  **both the model and the labeled photos**. If the user declines, stop.
 - `detect-images` (framework 5): cloud detection for Watcher, Grove Vision AI
   V2 or A1102. Use the annotated collection or `--data-json` with at least
   10 unique images and verified object boxes.

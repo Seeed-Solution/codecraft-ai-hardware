@@ -100,6 +100,42 @@ def _wait_ready(link, ready_wait: float = _READY_WAIT) -> None:
         return
 
 
+class WatcherSession:
+    """One open Himax port. Reopening resets the chip, so live view keeps this."""
+
+    def __init__(self, port: str, ready_wait: float = _READY_WAIT):
+        if not isinstance(port, str) or not port.strip():
+            raise ValueError("Confirm the Watcher Himax serial port.")
+        self.port = port
+        self.ready_wait = ready_wait
+        self.link = None
+
+    def __enter__(self):
+        try:
+            import serial
+            from serial.tools import list_ports
+        except (ImportError, OSError):
+            raise ValueError("Watcher capture requires pyserial==3.5.") from None
+        if getattr(serial, "__version__", None) != "3.5":
+            raise ValueError("Watcher capture requires pyserial==3.5.")
+        if not any(p.device == self.port and (p.vid, p.pid) == _USB for p in list_ports.comports()):
+            raise _CaptureError("The confirmed port does not match the Watcher USB filter.")
+        self.link = serial.Serial(self.port, _BAUD, timeout=0.05, write_timeout=1)
+        _wait_ready(self.link, self.ready_wait)
+        return self
+
+    def frame(self) -> bytes:
+        self.link.reset_input_buffer()
+        if self.link.write(_SAMPLE) != len(_SAMPLE):
+            raise OSError("Incomplete serial write.")
+        return _read_sample(self.link)
+
+    def __exit__(self, *_args):
+        if self.link is not None:
+            self.link.close()
+            self.link = None
+
+
 def capture_watcher(
     port: str,
     count: int,
@@ -109,8 +145,6 @@ def capture_watcher(
     ready_wait: float = _READY_WAIT,
 ) -> Iterator[bytes]:
     """Yield JPEGs after the caller has obtained permission and confirmed the port."""
-    if not isinstance(port, str) or not port.strip():
-        raise ValueError("Confirm the Watcher Himax serial port.")
     if type(count) is not int or count < 1:
         raise ValueError("Capture count must be a positive integer.")
     if type(interval) not in (int, float) or not 0 <= interval < math.inf:
@@ -118,30 +152,14 @@ def capture_watcher(
     if type(warmup) is not int or warmup < 0:
         raise ValueError("Warmup must be a nonnegative integer.")
     try:
-        import serial
-        from serial.tools import list_ports
-    except (ImportError, OSError):
-        raise ValueError("Watcher capture requires pyserial==3.5.") from None
-    if getattr(serial, "__version__", None) != "3.5":
-        raise ValueError("Watcher capture requires pyserial==3.5.")
-
-    try:
-        # The USB filter cannot distinguish the two ports. Never probe either.
-        if not any(p.device == port and (p.vid, p.pid) == _USB for p in list_ports.comports()):
-            raise _CaptureError("The confirmed port does not match the Watcher USB filter.")
-        with serial.Serial(port, _BAUD, timeout=0.05, write_timeout=1) as link:
-            # No RTS toggle: opening the port already resets Himax.
-            _wait_ready(link, ready_wait)
+        with WatcherSession(port, ready_wait) as session:
             next_write = time.monotonic()
             total = count + warmup
             kept = 0
             for index in range(total):
                 time.sleep(max(0, next_write - time.monotonic()))
-                link.reset_input_buffer()
-                if link.write(_SAMPLE) != len(_SAMPLE):
-                    raise OSError("Incomplete serial write.")
                 next_write = time.monotonic() + max(0.5, interval)
-                jpeg = _read_sample(link)
+                jpeg = session.frame()
                 if index < warmup:
                     continue
                 kept += 1

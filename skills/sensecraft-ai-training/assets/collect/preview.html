@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="collect.css">
   <script defer src="preview.js"></script>
 </head>
-<body>
+<body class="preview-body">
 <header>
   <div class="wrap row">
     <div class="brand row">
@@ -22,24 +22,18 @@
 <main class="wrap preview-page">
   <div class="row heading">
     <h1>Live preview</h1>
-    <button id="toggle" class="primary" disabled>Start preview</button>
+    <button id="toggle" class="primary" disabled>Starting camera…</button>
   </div>
   <p id="error" role="alert" hidden></p>
-  <p id="hint">Same layout as SenseCraft training preview: live frame plus class scores. Boxes appear for detection models after they are on the device.</p>
-  <div class="workspace preview-grid">
-    <section class="panel camera" aria-label="Live frame">
-      <div class="finder preview-finder">
-        <video id="video" autoplay playsinline muted hidden></video>
-        <img id="frame" alt="Live preview frame" hidden>
-        <canvas id="overlay" hidden></canvas>
-        <div class="overlay row"><span id="source">Idle</span><span id="top"></span></div>
-      </div>
-    </section>
-    <section class="panel plan" aria-label="Class scores">
-      <h2>Effect preview</h2>
-      <div id="scores"></div>
-    </section>
-  </div>
+  <section class="optic" aria-label="Live recognition">
+    <canvas id="view"></canvas>
+    <div class="reticle" aria-hidden="true"></div>
+    <div class="hud-top row">
+      <span id="source">Connecting</span>
+      <span id="top"></span>
+    </div>
+    <div id="scores" class="hud-scores"></div>
+  </section>
 </main>
 </body>
 </html>

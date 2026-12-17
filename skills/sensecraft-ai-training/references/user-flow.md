@@ -20,7 +20,7 @@ flowchart TD
   G --> J{Capture available?}
   H --> J
   J -->|No| K["Explain blocker and wait for user direction"]
-  J -->|Yes| L["Coach one scene, wait for readiness, capture a batch"]
+  J -->|Yes| L["Show the live picture, then shoot continuously while prompting angle changes"]
   I --> M["Check images, labels or boxes and report usable counts"]
   L --> M
   M -->|Missing samples| F
@@ -28,9 +28,10 @@ flowchart TD
   N -->|No| O["Keep the dataset local"]
   N -->|Yes| P{Agreed route}
   P -->|Watcher classification| W["Auto-train in local page when goals are met"]
-  W --> Prev["Open live preview page with camera or Watcher frames and class scores"]
-  Prev -->|Conversion requested| Q
-  Prev -->|Local only| O
+  W --> Prev["Preview opens the camera and classifies continuously"]
+  Prev --> Ask["Ask whether to upload the model and labeled photos"]
+  Ask -->|Yes| Q
+  Ask -->|No| O
   P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
   R["Explicitly requested and confirmed text-only training"] --> Q
   Q --> S["Check auth; Device Flow only if needed"]
@@ -52,10 +53,13 @@ flowchart TD
 - Guide the next physical action only. The agent handles file organization,
   progress checks and supported training steps. Do not ask the user to
   complete an entire collection or training workflow and report back.
-- Share the local `collect-serve` URL for requested photo review. After Watcher
-  classification goals are met, the page auto-trains and opens `/preview.html`.
-  Use `collect-select` to guide each batch. Watcher sampling writes directly to
-  the agreed group. Check saved boxes for every detection image. Do not open a
-  browser for login or collection without an explicit request. Watcher
-  conversion sends the trained model and labeled photos; local training alone
-  sends neither.
+- Share the local `collect-serve` URL before capture so the user can see the
+  live picture and follow its angle prompts. Use `collect-record` for a
+  continuous burst; do not take blind batches. After Watcher classification
+  goals are met, the page auto-trains and opens `/preview.html`, which starts
+  the camera and keeps inferring without another click. In that same update,
+  ask whether to upload the model and labeled photos to SenseCraft. Wait for
+  the answer before login or conversion. Check saved
+  boxes for every detection image. Do not open a browser for login without an
+  explicit request. Watcher conversion sends the trained model and labeled
+  photos; local training alone sends neither.

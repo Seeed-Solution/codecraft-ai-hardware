@@ -34,6 +34,7 @@
         <video id="video" autoplay playsinline muted hidden></video>
         <img id="latest" alt="Latest photo in this group" hidden>
         <div class="overlay row"><span id="source">Connecting…</span><span id="resolution"></span></div>
+        <p id="cue" hidden></p>
         <div id="standby" hidden>
           <svg class="lens" viewBox="0 0 128 88" aria-hidden="true">
             <path d="M11 24V11h13m80 0h13v13m0 40v13h-13M24 77H11V64"/>
@@ -48,7 +49,8 @@
         <input id="files" type="file" accept="image/jpeg,image/png" multiple hidden>
         <button id="start" class="primary" hidden><span class="shutter"></span>Start camera</button>
         <button id="shot" class="primary" hidden><span class="shutter"></span>Capture</button>
-        <button id="burst" hidden>Burst ×10</button>
+        <button id="burst" hidden>Keep shooting</button>
+        <button id="record" class="primary" hidden>Keep shooting</button>
         <button id="stop" hidden>Stop camera</button>
         <span id="status" role="status"></span>
       </div>

@@ -58,13 +58,21 @@ function render() {
   maybeAutoTrain();
   $("source").textContent = { computer: "Computer camera", device: "Device photos", files: "Local photos" }[source];
   $("source").classList.toggle("live", live);
-  $("standby").hidden = live || Boolean(latest);
+  const deviceLive = source === "device" && $("latest").src.includes("/live.jpg");
+  $("standby").hidden = live || deviceLive || Boolean(latest);
   $("message").textContent = {
-    computer: "Start your camera to frame the first shot.",
-    device: "Waiting for photos from your device.",
+    computer: "Start your camera and watch the picture while shooting.",
+    device: "The live picture appears here. Follow the prompt while shooting.",
     files: "Import photos to start reviewing."
   }[source];
-  $("latest").hidden = live || !latest;
+  $("latest").hidden = live || !(deviceLive || latest);
+  if (source === "device") {
+    $("cue").hidden = false;
+    $("cue").textContent = collection.live?.error || collection.live?.cue || "Waiting for the device picture.";
+  }
+  $("record").hidden = source !== "device";
+  $("record").textContent = collection.live?.recording ? "Stop shooting" : "Keep shooting";
+  $("record").disabled = busy;
   if (!live && latest && $("latest").getAttribute("src") !== latest.url) {
     $("latest").src = latest.url;
   }
@@ -200,7 +208,10 @@ $("start").onclick = () => run(async () => {
     throw new Error("Camera unavailable. Allow camera access, close other camera apps or import photos.");
   }
 });
-$("stop").onclick = stopCamera;
+$("stop").onclick = () => {
+  stopBurst = true;
+  stopCamera();
+};
 window.addEventListener("pagehide", stopCamera);
 async function runWatcherTrain() {
   stopCamera();
@@ -243,6 +254,18 @@ async function save(batch, frame, width, height) {
   }
 }
 
+const CUES = [
+  "Turn it slowly to the left",
+  "Turn it slowly to the right",
+  "Tilt it up",
+  "Tilt it down",
+  "Move a little closer",
+  "Move a little farther, but keep it easy to see",
+  "Slide it to the other side",
+  "Change the background"
+];
+let stopBurst = false;
+
 function capture(count) {
   return run(async batch => {
     for (let i = 0; i < count && video.srcObject; i++) {
@@ -254,8 +277,45 @@ function capture(count) {
     }
   });
 }
+
+function keepShooting() {
+  return run(async batch => {
+    stopBurst = false;
+    let cue = 0;
+    let skipped = 0;
+    $("cue").hidden = false;
+    while (video.srcObject && !stopBurst && current.photos.length < collection.goal) {
+      if (video.readyState < 2) throw new Error("Wait for the camera preview before capturing.");
+      $("cue").textContent = CUES[cue % CUES.length];
+      $("status").textContent = `${current.photos.length} / ${collection.goal}`;
+      await save(batch, video, video.videoWidth, video.videoHeight);
+      if (batch.skipped !== skipped) {
+        skipped = batch.skipped;
+        cue++;
+      } else if (current.photos.length && current.photos.length % 4 === 0) {
+        cue++;
+      }
+      await refresh();
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+    if (collection.source !== "device") $("cue").hidden = true;
+  });
+}
 $("shot").onclick = () => capture(1);
-$("burst").onclick = () => capture(10);
+$("burst").onclick = () => keepShooting();
+$("record").onclick = async () => {
+  try {
+    await post("/record", collection.live?.recording ? "off" : "on");
+    await refresh();
+  } catch (err) {
+    error(err.message);
+  }
+};
+$("latest").onload = () => {
+  if (collection?.source !== "device") return;
+  $("latest").hidden = false;
+  $("standby").hidden = true;
+};
 $("import").onclick = () => $("files").click();
 $("files").onchange = () => run(async batch => {
   const files = Array.from($("files").files);
@@ -456,6 +516,12 @@ $("remove").onclick = () => {
     await refresh();
   });
 };
+
+function watchLive() {
+  if (collection?.source === "device" && !review.open) $("latest").src = `/live.jpg?v=${Date.now()}`;
+  setTimeout(watchLive, 400);
+}
+watchLive();
 
 async function watch() {
   if (!busy && !review.open && !document.hidden) {

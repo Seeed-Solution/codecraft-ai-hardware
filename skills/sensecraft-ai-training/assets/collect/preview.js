@@ -1,8 +1,9 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const colors = ["#A770FD", "#439EF9", "#FCB33D", "#33D6A2"];
-let collection, model, running = false, timer, stream;
+const view = $("view");
+const colors = ["#7dffe2", "#7ec8ff", "#ffd27a", "#d7b4ff"];
+let collection, model, running = false, inferring = false, timer, stream;
 
 function error(message) {
   $("error").hidden = !message;
@@ -19,41 +20,41 @@ function loadRuntime(name) {
   });
 }
 
-function renderScores(predictions) {
-  const names = model.getClassLabels();
-  $("scores").replaceChildren(...names.map((name, index) => {
-    const hit = predictions.find(item => item.className === name) || { probability: 0 };
-    const row = document.createElement("div");
-    row.className = "score-row";
-    const bar = document.createElement("div");
-    bar.className = "score-bar";
-    const fill = document.createElement("div");
-    fill.className = "score-fill";
-    fill.style.width = `${Math.round(hit.probability * 100)}%`;
-    fill.style.background = colors[index % colors.length];
-    fill.textContent = `${Math.round(hit.probability * 100)}%`;
-    bar.append(fill);
-    const label = document.createElement("span");
-    label.textContent = name;
-    row.append(bar, label);
-    return row;
-  }));
-  const top = [...predictions].sort((a, b) => b.probability - a.probability)[0];
-  $("top").textContent = top ? `${top.className} ${(top.probability * 100).toFixed(0)}%` : "";
+function paint(bitmap) {
+  const width = view.clientWidth || 720;
+  const height = view.clientHeight || 720;
+  view.width = width;
+  view.height = height;
+  const ctx = view.getContext("2d");
+  ctx.fillStyle = "#07141a";
+  ctx.fillRect(0, 0, width, height);
+  const scale = Math.min(width / bitmap.width, height / bitmap.height);
+  const w = bitmap.width * scale;
+  const h = bitmap.height * scale;
+  ctx.drawImage(bitmap, (width - w) / 2, (height - h) / 2, w, h);
 }
 
-function drawDetection(rects, width, height) {
-  const canvas = $("overlay");
-  canvas.hidden = false;
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = "#96f4d0";
-  ctx.lineWidth = Math.max(2, width / 120);
-  for (const box of rects || []) {
-    ctx.strokeRect(box.x, box.y, box.width, box.height);
-  }
+function renderScores(predictions) {
+  const names = model ? model.getClassLabels() : [];
+  const ranked = names.map((name, index) => {
+    const hit = predictions.find(item => item.className === name) || { probability: 0 };
+    return { name, index, probability: hit.probability };
+  }).sort((a, b) => b.probability - a.probability);
+  $("scores").replaceChildren(...ranked.map(item => {
+    const row = document.createElement("div");
+    row.className = "hud-row";
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.round(item.probability * 100)}%`;
+    fill.style.background = colors[item.index % colors.length];
+    const label = document.createElement("b");
+    label.textContent = item.name;
+    const value = document.createElement("span");
+    value.textContent = `${Math.round(item.probability * 100)}%`;
+    row.append(label, fill, value);
+    return row;
+  }));
+  const top = ranked[0];
+  $("top").textContent = top ? `${top.name}  ${Math.round(top.probability * 100)}%` : "";
 }
 
 async function classify(bitmap) {
@@ -67,74 +68,90 @@ async function classify(bitmap) {
   return model.predict(canvas);
 }
 
+function cameraVideo() {
+  if (grab.video) return grab.video;
+  const video = document.createElement("video");
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  video.setAttribute("aria-hidden", "true");
+  video.style.cssText = "position:fixed;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.append(video);
+  grab.video = video;
+  return video;
+}
+
+async function grab() {
+  if (collection.source === "computer") {
+    if (!stream) stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    const video = cameraVideo();
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+      await video.play();
+    }
+    if (video.readyState < 2) throw new Error("Waiting for the computer camera.");
+    return createImageBitmap(video);
+  }
+  const response = await fetch(`/live.jpg?v=${Date.now()}`);
+  if (!response.ok) {
+    const details = await response.json().catch(() => null);
+    throw new Error(details?.error || "Waiting for the device camera.");
+  }
+  return createImageBitmap(await response.blob());
+}
+
 async function tick() {
   if (!running) return;
+  let bitmap;
   try {
-    let bitmap;
-    if (collection.source === "computer") {
-      if (!$("video").srcObject) {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        $("video").srcObject = stream;
-        $("video").hidden = false;
-        await $("video").play();
-      }
-      const video = $("video");
-      if (video.readyState < 2) throw new Error("Waiting for camera…");
-      bitmap = await createImageBitmap(video);
-    } else if (collection.source === "device") {
-      const response = await fetch("/device-frame");
-      if (!response.ok) {
-        const details = await response.json().catch(() => null);
-        throw new Error(details?.error || "Device frame unavailable.");
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      $("frame").onload = () => URL.revokeObjectURL(url);
-      $("frame").src = url;
-      $("frame").hidden = false;
-      $("video").hidden = true;
-      bitmap = await createImageBitmap(blob);
-    } else {
-      throw new Error("Preview needs a computer camera or Watcher port.");
-    }
+    bitmap = await grab();
+    paint(bitmap);
     $("source").textContent = collection.source === "device" ? "Watcher camera" : "Computer camera";
     $("source").classList.add("live");
-    if (collection.task === "classification" && model) {
-      const predictions = await classify(bitmap);
-      renderScores(predictions);
-      $("overlay").hidden = true;
-    } else if (collection.task === "detection") {
-      // Local detection models run on-device after conversion; show guide boxes from the latest labeled photo if any.
-      const photo = collection.groups[0]?.photos?.at(-1);
-      drawDetection(photo?.rects || [], bitmap.width, bitmap.height);
-      $("scores").replaceChildren();
-      $("top").textContent = photo?.rects?.length ? `${photo.rects.length} saved box(es)` : "No local boxes";
-    }
-    bitmap.close();
     error("");
+    if (collection.task === "classification" && model && !inferring) {
+      inferring = true;
+      const shot = bitmap;
+      bitmap = null;
+      classify(shot).then(renderScores).catch(err => error(err.message)).finally(() => {
+        shot.close();
+        inferring = false;
+      });
+    }
   } catch (err) {
     error(err.message);
+  } finally {
+    bitmap?.close();
   }
-  if (running) timer = setTimeout(tick, collection.source === "device" ? 700 : 80);
+  if (running) timer = setTimeout(tick, collection.source === "device" ? 280 : 60);
+}
+
+async function loadModel() {
+  if (collection.task !== "classification" || !collection.trained) return;
+  if (!window.tf) await loadRuntime("tf.min.js");
+  if (!window.tmImage) await loadRuntime("teachablemachine-image.min.js");
+  await tf.setBackend("cpu");
+  await tf.ready();
+  model = await tmImage.load(`${location.origin}/preview/model.json`, `${location.origin}/preview/metadata.json`);
+  renderScores(model.getClassLabels().map(name => ({ className: name, probability: 0 })));
 }
 
 async function start() {
   const response = await fetch("/collection");
   collection = await response.json();
   if (!response.ok) throw new Error(collection.error || "Cannot read collection.");
-  if (collection.task === "classification") {
-    if (!collection.trained) throw new Error("Train the Watcher classifier first.");
-    if (!window.tf) await loadRuntime("tf.min.js");
-    if (!window.tmImage) await loadRuntime("teachablemachine-image.min.js");
-    await tf.setBackend("cpu");
-    await tf.ready();
-    model = await tmImage.load(`${location.origin}/preview/model.json`, `${location.origin}/preview/metadata.json`);
-    renderScores(model.getClassLabels().map(name => ({ className: name, probability: 0 })));
+  if (!["computer", "device"].includes(collection.source)) {
+    throw new Error("Preview needs a computer camera or a connected device camera.");
   }
   running = true;
   $("toggle").textContent = "Stop preview";
   $("toggle").disabled = false;
   tick();
+  try {
+    await loadModel();
+  } catch (err) {
+    error(`Camera is on. Model did not load: ${err.message}`);
+  }
 }
 
 function stop() {
@@ -142,8 +159,8 @@ function stop() {
   clearTimeout(timer);
   stream?.getTracks().forEach(track => track.stop());
   stream = null;
-  $("video").srcObject = null;
-  $("video").hidden = true;
+  grab.video?.remove();
+  grab.video = null;
   $("source").classList.remove("live");
   $("source").textContent = "Idle";
   $("toggle").textContent = "Start preview";
@@ -158,7 +175,6 @@ $("toggle").onclick = async () => {
     if (running) stop();
     else await start();
   } catch (err) {
-    stop();
     error(err.message);
   } finally {
     $("toggle").disabled = false;
@@ -169,4 +185,5 @@ window.addEventListener("pagehide", stop);
 start().catch(err => {
   error(err.message);
   $("toggle").disabled = false;
+  if (!running) $("toggle").textContent = "Start preview";
 });

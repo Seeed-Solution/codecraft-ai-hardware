@@ -16,7 +16,7 @@ import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
@@ -59,6 +59,16 @@ FRAMEWORK = {
 }
 
 AUTH_ERRORS = {"11101", "11102", "401"}
+CUES = (
+    "Turn it slowly to the left",
+    "Turn it slowly to the right",
+    "Tilt it up",
+    "Tilt it down",
+    "Move a little closer",
+    "Move a little farther, but keep it easy to see",
+    "Slide it to the other side",
+    "Change the background",
+)
 
 
 def _die(msg: str, code: int = 1) -> None:
@@ -937,6 +947,16 @@ def cmd_collect_select(args: argparse.Namespace) -> None:
     _print({"ok": True, "group": args.group})
 
 
+def cmd_collect_record(args: argparse.Namespace) -> None:
+    root = Path(args.dataset_dir).resolve()
+    plan = dataset.read_plan(root)
+    if not plan or args.group not in plan["groups"]:
+        _die("Start a collection with this group before recording.")
+    dataset.select_group(root, args.group)
+    dataset.write_json(root / dataset.RECORD, {"on": args.on, "group": args.group})
+    _print({"ok": True, "recording": args.on, "group": args.group})
+
+
 def cmd_capture_watcher(args: argparse.Namespace) -> None:
     from watcher_capture import capture_watcher
 
@@ -975,9 +995,11 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
     if task == "detection" and len(groups) != 1:
         _die("Use one object group for detection.")
     plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device}
-    if previous.get("port"):
-        plan["port"] = previous["port"]
+    if args.himax_port or previous.get("port"):
+        plan["port"] = args.himax_port or previous.get("port")
     watcher = task == "classification" and device == DEVICE_TYPES["watcher"]
+    live = {"jpeg": b"", "seq": 0, "recording": False, "saved": 0, "skipped": 0, "cue": "", "error": ""}
+    stop_live = Event()
     captured: Dict[str, Path] = {}
     lock = Lock()
 
@@ -1019,12 +1041,13 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
         def log_message(self, *args: Any) -> None:
             pass  # Camera file names do not belong in terminal logs.
 
-        def reply(self, data: bytes, mime: str, status: int = 200) -> None:
+        def reply(self, data: bytes, mime: str, status: int = 200, cache: bool = True) -> None:
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             # Image URLs include the file version; do not reload a whole batch after each shot.
-            self.send_header("Cache-Control", "private, max-age=60" if mime.startswith("image/") else "no-store")
+            store = cache and mime.startswith("image/")
+            self.send_header("Cache-Control", "private, max-age=60" if store else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
@@ -1069,17 +1092,12 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "weights": topology["weightsManifest"][0]["weights"],
                     }]
                     return self.reply(json.dumps(topology).encode(), "application/json")
-                if route == "/device-frame":
+                if route in ("/device-frame", "/live.jpg"):
                     with lock:
-                        current = dataset.read_plan(root) or plan
-                        port = current.get("port") or plan.get("port")
-                        if current.get("port"):
-                            plan["port"] = current["port"]
-                    if source != "device" or not isinstance(port, str) or not port:
-                        raise ValueError("Confirm a Watcher Himax port before device preview.")
-                    from watcher_capture import capture_watcher
-                    jpeg = next(capture_watcher(port, 1, 0.5, warmup=0, ready_wait=1.0))
-                    return self.reply(jpeg, "image/jpeg")
+                        jpeg = live["jpeg"]
+                    if not jpeg:
+                        raise ValueError(live["error"] or "Waiting for the device picture.")
+                    return self.reply(jpeg, "image/jpeg", cache=False)
                 if route == "/collection":
                     with lock:
                         current = dataset.read_plan(root) or plan
@@ -1097,6 +1115,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "selection": selection,
                         "trained": bool(model),
                         "validation": (model or {}).get("validation"),
+                        "live": {key: live[key] for key in ("recording", "saved", "skipped", "cue", "error")},
                     }
                     return self.reply(json.dumps(data).encode(), "application/json")
                 if route == "/sensecraft-dataset.zip":
@@ -1130,6 +1149,21 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                 with lock:
                     if watcher and self.path == "/watcher-model":
                         browser_training.save(root, json.loads(body), watcher_input(root))
+                    elif self.path == "/record":
+                        group = body.decode().strip()
+                        recording = not group.startswith("off")
+                        if ":" in group:
+                            recording, group = group.split(":", 1)
+                            recording = recording != "off"
+                        elif group in ("on", "off", ""):
+                            recording = group != "off"
+                            group = json.loads((root / dataset.SELECTION).read_text(encoding="utf-8"))["group"]
+                        if group not in groups:
+                            raise ValueError("Unknown capture group.")
+                        dataset.select_group(root, group)
+                        dataset.write_json(root / dataset.RECORD, {"on": recording, "group": group})
+                        live["recording"] = recording
+                        live["saved"] = live["skipped"] = 0
                     elif self.path == "/group":
                         add_group(body.decode())
                     elif self.path == "/annotations" and task == "detection":
@@ -1162,17 +1196,72 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             except OSError:
                 self.send_error(400)
 
+    def live_loop() -> None:
+        from watcher_capture import WatcherSession
+
+        cue = 0
+        changed = time.monotonic()
+        while not stop_live.is_set():
+            disk = dataset.read_plan(root) or {}
+            if disk.get("port"):
+                plan["port"] = disk["port"]
+            port = plan.get("port")
+            if source != "device" or not isinstance(port, str) or not port:
+                stop_live.wait(0.5)
+                continue
+            try:
+                with WatcherSession(port) as session:
+                    for _ in range(2):
+                        session.frame()
+                    while not stop_live.is_set() and plan.get("port") == port:
+                        jpeg = session.frame()
+                        record = {}
+                        record_path = root / dataset.RECORD
+                        if record_path.is_file():
+                            record = json.loads(record_path.read_text(encoding="utf-8"))
+                        group = record.get("group")
+                        recording = bool(record.get("on")) and group in groups
+                        with lock:
+                            live["jpeg"] = jpeg
+                            live["seq"] += 1
+                            live["recording"] = recording
+                            live["error"] = ""
+                            if recording and time.monotonic() - changed > 3:
+                                cue = (cue + 1) % len(CUES)
+                                changed = time.monotonic()
+                            if recording:
+                                try:
+                                    dataset.save_photo(root, groups, group, jpeg)
+                                    live["saved"] += 1
+                                    if len(dataset.photos(root / group)) >= goal:
+                                        dataset.write_json(record_path, {"on": False, "group": group})
+                                        live["recording"] = False
+                                except dataset.DuplicateImage:
+                                    live["skipped"] += 1
+                            else:
+                                changed = time.monotonic()
+                            live["cue"] = CUES[cue] if live["recording"] else "Watch the picture, then start shooting."
+                        time.sleep(0.35)
+            except Exception as exc:
+                with lock:
+                    live["error"] = str(exc)
+                    live["recording"] = False
+                stop_live.wait(1)
+
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         address = f"{args.host}:{server.server_port}"
         for name in groups:
             (root / name).mkdir(mode=0o700, exist_ok=True)
         dataset.write_json(root / dataset.PLAN, plan)
         dataset.select_group(root, groups[0])
+        if source == "device":
+            Thread(target=live_loop, daemon=True).start()
         _print({"ok": True, "url": f"http://{address}/", "dataset_dir": str(root), "groups": groups})
         sys.stdout.flush()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
+            stop_live.set()
             pass
 
 
@@ -1316,7 +1405,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--source", choices=("computer", "device", "files"))
     serve.add_argument("--task", choices=("classification", "detection"))
     serve.add_argument("--device", help="Deployment target, independent of camera source")
+    serve.add_argument("--himax-port", help="Confirmed Watcher Himax serial port for the live picture")
     serve.set_defaults(func=cmd_collect_serve)
+
+    record = sub.add_parser("collect-record", help="Start or stop continuous capture on the collection page")
+    record_mode = record.add_mutually_exclusive_group(required=True)
+    record_mode.add_argument("--on", action="store_true")
+    record_mode.add_argument("--off", dest="on", action="store_false")
+    record.add_argument("--dataset-dir", required=True)
+    record.add_argument("--group", required=True)
+    record.set_defaults(func=cmd_collect_record, on=False)
 
     select = sub.add_parser("collect-select", help="Focus the next group in the collection page")
     select.set_defaults(func=cmd_collect_select)
