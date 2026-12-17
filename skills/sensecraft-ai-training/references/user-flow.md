@@ -57,7 +57,10 @@ flowchart TD
   progress checks and supported training steps. Do not ask the user to
   complete an entire collection or training workflow and report back.
 - Share the local `collect-serve` URL before capture so the user can see the
-  live picture and follow its angle prompts. Use `collect-record` for a
+  live picture and follow its angle prompts. The page has no operation
+  buttons: the user only moves the object or camera, and the agent switches
+  groups (`collect-select`) and starts/stops shooting (`collect-record`)
+  from chat. Use `collect-record` for a
   continuous burst; do not take blind batches. After Watcher classification
   goals are met, the page auto-trains and opens `/preview.html`, which starts
   the camera and keeps inferring without another click. In that same update,

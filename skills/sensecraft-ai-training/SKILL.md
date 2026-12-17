@@ -109,7 +109,12 @@ serial session and shows the live picture:
 python3 scripts/train_cli.py collect-serve --source device --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" --himax-port "$PORT" "${GROUPS_ARGS[@]}" --goal "$GOAL" --lang "$PAGE_LANG"
 ```
 
-When the user can see the picture, record continuously into the current group.
+The page is a view only: it has no buttons for shooting, grouping, importing,
+training or deleting, so nothing on it can fight your chat guidance. The
+computer camera starts by itself; for existing photos copy the files into the
+group folders yourself. Tell the user to only move the object or camera as
+the page prompts. When the user can see the picture, record continuously into
+the current group with `collect-record` (computer and device sources alike).
 The page tells them to turn, tilt, and move while it skips duplicate frames.
 
 ```bash
@@ -120,8 +125,8 @@ Stop with `--off` when the group reaches its goal or the user asks to stop.
 Do not run `capture-watcher` during this live session; it would open the same
 port again and reset the camera.
 
-Existing JPEG/PNG files in those folders appear automatically. Browser shots
-and imports are saved there too, so no ZIP handoff is needed. Keep coaching
+Existing JPEG/PNG files in those folders appear automatically, and browser
+shots are saved there too, so no ZIP handoff is needed. Keep coaching
 in chat. For detection, review each image, draw and save a tight box around
 every instance in the preview, or use verified existing annotations. Never
 invent boxes to pass validation.

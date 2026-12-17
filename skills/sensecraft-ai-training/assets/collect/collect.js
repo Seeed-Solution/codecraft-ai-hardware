@@ -39,16 +39,11 @@ function render() {
   const live = Boolean(video.srcObject);
   const latest = current.photos.at(-1);
   $("total").textContent = total;
-  $("add").hidden = task === "detection";
   $("hint").textContent = task === "detection"
     ? t("hintDetect")
     : t("hintClassify");
   const watcherTrain = task === "classification" && collection.device === 37;
   $("watcher").hidden = !watcherTrain;
-  $("train").disabled = busy || !watcherTrain || groups.length < 2 ||
-    groups.some(group => group.photos.length < 2);
-  $("train").textContent = t(collection.trained ? "retrainWatcher" : "trainWatcher");
-  $("export").disabled = busy || !total;
   if (watcherTrain && collection.trained && !savedLocally) {
     const acc = collection.validation?.accuracy;
     $("training").textContent = acc == null
@@ -68,22 +63,16 @@ function render() {
     const cue = collection.live?.cue;
     $("cue").textContent = collection.live?.error ? t("deviceError") : cue ? t(cue) : t("waitDevicePicture");
   }
-  $("record").hidden = source !== "device";
-  $("record").textContent = t(collection.live?.recording ? "stopShooting" : "keepShooting");
-  $("record").disabled = busy;
   if (!live && latest && $("latest").getAttribute("src") !== latest.url) {
     $("latest").src = latest.url;
   }
   video.hidden = !live;
   $("resolution").textContent = live ? `${video.videoWidth} × ${video.videoHeight}` : latest ? t("latestShot") : "";
-  $("start").hidden = !webcam || live;
-  for (const id of ["stop", "burst", "shot"]) $(id).hidden = !live;
-  for (const id of ["start", "burst", "shot", "import", "add"]) $(id).disabled = busy;
+  maybeStartCamera();
 
   $("groups").replaceChildren(...groups.map((group, index) => {
-    const button = element("button", "", "group");
-    button.setAttribute("aria-pressed", group === current);
-    button.disabled = busy;
+    const button = element("div", "", "group");
+    button.setAttribute("aria-current", group === current ? "true" : "false");
     const n = group.photos.length;
     const info = element("div", "");
     const row = element("div", "", "row");
@@ -94,11 +83,6 @@ function render() {
     progress.setAttribute("aria-label", group.name);
     info.append(row, progress);
     button.append(n ? image(group.photos.at(-1)) : element("span", String(index + 1).padStart(2, "0"), "index"), info);
-    button.onclick = () => {
-      current = group;
-      render();
-      $("groups").children[index].focus({ preventScroll: true });
-    };
     return button;
   }));
 
@@ -196,21 +180,24 @@ function stopCamera() {
   if (collection) render();
 }
 
-$("start").onclick = () => run(async () => {
-  if (collection.source !== "computer") return;
+// The page is a view, not controls: the camera starts by itself and the agent
+// in chat starts/stops shooting (collect-record) and switches groups.
+let cameraStarting = false;
+async function maybeStartCamera() {
+  if (collection?.source !== "computer" || video.srcObject || cameraStarting || review?.open) return;
+  cameraStarting = true;
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     video.srcObject.getVideoTracks()[0].onended = stopCamera;
     await video.play();
+    render();
   } catch {
     stopCamera();
-    throw new Error(t("cameraUnavailable"));
+    error(t("cameraUnavailable"));
+  } finally {
+    cameraStarting = false;
   }
-});
-$("stop").onclick = () => {
-  stopBurst = true;
-  stopCamera();
-};
+}
 window.addEventListener("pagehide", stopCamera);
 async function runWatcherTrain() {
   stopCamera();
@@ -236,7 +223,6 @@ function maybeAutoTrain() {
   run(runWatcherTrain);
 }
 
-$("train").onclick = () => run(runWatcherTrain);
 
 // Camera and file input share the same JPEG format and local group folders.
 async function save(batch, frame, width, height) {
@@ -255,87 +241,46 @@ async function save(batch, frame, width, height) {
 }
 
 const CUES = ["cue0", "cue1", "cue2", "cue3", "cue4", "cue5", "cue6", "cue7"];
-let stopBurst = false;
 
-function capture(count) {
-  return run(async batch => {
-    for (let i = 0; i < count && video.srcObject; i++) {
-      if (video.readyState < 2) throw new Error(t("waitPreview"));
-      $("status").textContent = `${i + 1} / ${count}`;
-      await save(batch, video, video.videoWidth, video.videoHeight);
-      await refresh();
-      if (i + 1 < count) await new Promise(resolve => setTimeout(resolve, 250));
-    }
-  });
-}
-
-function keepShooting() {
-  return run(async batch => {
-    stopBurst = false;
-    let cue = 0;
-    let skipped = 0;
-    $("cue").hidden = false;
-    while (video.srcObject && !stopBurst && current.photos.length < collection.goal) {
-      if (video.readyState < 2) throw new Error(t("waitPreview"));
-      $("cue").textContent = t(CUES[cue % CUES.length]);
-      $("status").textContent = `${current.photos.length} / ${collection.goal}`;
-      await save(batch, video, video.videoWidth, video.videoHeight);
-      if (batch.skipped !== skipped) {
-        skipped = batch.skipped;
-        cue++;
-      } else if (current.photos.length && current.photos.length % 4 === 0) {
-        cue++;
-      }
-      await refresh();
-      await new Promise(resolve => setTimeout(resolve, 350));
-    }
-    if (collection.source !== "device") $("cue").hidden = true;
-  });
-}
-$("shot").onclick = () => capture(1);
-$("burst").onclick = () => keepShooting();
-$("record").onclick = async () => {
+// Computer source: shoot while the agent's collect-record is on, aimed at its group.
+let cueIndex = 0, cueSkipped = 0, saveInFlight = false, lastShotAt = 0;
+async function computerShoot() {
+  const rec = collection?.recording;
+  if (collection?.source !== "computer") return;
+  if (!rec?.on || !video.srcObject || review?.open) {
+    if (collection?.source === "computer") $("cue").hidden = true;
+    return;
+  }
+  const group = collection.groups.find(item => item.name === rec.group) || current;
+  if (!group || group.photos.length >= collection.goal) return;
+  $("cue").hidden = false;
+  $("cue").textContent = t(CUES[cueIndex % CUES.length]);
+  $("status").textContent = `${group.photos.length} / ${collection.goal}`;
+  if (saveInFlight || video.readyState < 2 || Date.now() - lastShotAt < 350) return;
+  saveInFlight = true;
+  lastShotAt = Date.now();
+  const batch = { group: group.name, skipped: 0 };
   try {
-    await post("/record", collection.live?.recording ? "off" : "on");
+    await save(batch, video, video.videoWidth, video.videoHeight);
+    if (batch.skipped !== cueSkipped) {
+      cueSkipped = batch.skipped;
+      cueIndex++;
+    } else if (group.photos.length && group.photos.length % 4 === 0) {
+      cueIndex++;
+    }
     await refresh();
   } catch (err) {
     error(err.message);
+  } finally {
+    saveInFlight = false;
   }
-};
+}
+setInterval(computerShoot, 350);
 $("latest").onload = () => {
   if (collection?.source !== "device") return;
   $("latest").hidden = false;
   $("standby").hidden = true;
 };
-$("import").onclick = () => $("files").click();
-$("files").onchange = () => run(async batch => {
-  const files = Array.from($("files").files);
-  $("files").value = "";
-  for (const [i, file] of files.entries()) {
-    $("status").textContent = t("importing", { i: i + 1, n: files.length });
-    const bitmap = await createImageBitmap(file);
-    try {
-      await save(batch, bitmap, bitmap.width, bitmap.height);
-    } finally {
-      bitmap.close();
-    }
-  }
-  await refresh();
-});
-$("add").onclick = () => {
-  const name = prompt(t("groupName"))?.trim();
-  if (name) run(async () => {
-    await post("/group", name);
-    await refresh(name);
-  });
-};
-$("export").onclick = () => {
-  const link = document.createElement("a");
-  link.href = "/sensecraft-dataset.zip";
-  link.download = "sensecraft-dataset.zip";
-  link.click();
-};
-
 // Each edit keeps the previous list intact, so Clear can also be undone.
 function hasChanges() {
   return edits.length > 1 && JSON.stringify(edits[0]) !== JSON.stringify(edits.at(-1));
@@ -347,7 +292,7 @@ function updateReview() {
   const changed = hasChanges();
   $("prev").disabled = locked || preview === 0;
   $("next").disabled = locked || preview === current.photos.length - 1;
-  $("close").disabled = $("remove").disabled = locked;
+  $("close").disabled = locked;
   $("undo").disabled = locked || edits.length === 1;
   $("save").disabled = locked || !changed;
   $("clear").disabled = locked || !rects.length || !large.naturalWidth;
@@ -462,7 +407,6 @@ function showPhoto(index) {
   review.classList.toggle("detection", detection);
   $("annotations").hidden = !detection;
   $("caption").textContent = `${current.name} · ${index + 1} / ${current.photos.length}`;
-  $("remove").hidden = !photo.removable;
   edits = [detection ? photo.rects : []];
   $("reviewError").textContent = "";
   boxes.replaceChildren();
@@ -496,16 +440,6 @@ window.addEventListener("beforeunload", event => {
 review.onkeydown = event => {
   if (event.key === "ArrowLeft") showPhoto(preview - 1);
   if (event.key === "ArrowRight") showPhoto(preview + 1);
-};
-$("remove").onclick = () => {
-  const message = t(hasChanges() ? "removeDiscard" : "removeConfirm");
-  if (!confirm(message)) return;
-  const url = current.photos[preview].url;
-  review.close();
-  run(async () => {
-    await post("/remove", url);
-    await refresh();
-  });
 };
 
 function watchLive() {

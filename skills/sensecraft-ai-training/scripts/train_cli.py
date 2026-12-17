@@ -1321,6 +1321,10 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                             entries = [entry(path) for path in dataset.photos(root / group)]
                             items.append({"name": group, "photos": entries})
                         selection = json.loads((root / dataset.SELECTION).read_text(encoding="utf-8"))
+                        record_path = root / dataset.RECORD
+                        record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
+                        recording = {"on": bool(record.get("on")) and record.get("group") in groups,
+                                     "group": record.get("group") if record.get("group") in groups else None}
                         model = trained_model()
                     data = {
                         **plan,
@@ -1329,6 +1333,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "trained": bool(model),
                         "validation": (model or {}).get("validation"),
                         "live": {key: live[key] for key in ("recording", "saved", "skipped", "cue", "error")},
+                        "recording": recording,
                     }
                     return self.reply(json.dumps(data).encode(), "application/json")
                 if route == "/sensecraft-dataset.zip":

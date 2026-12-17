@@ -24,9 +24,6 @@
 <main class="wrap">
   <div class="row heading">
     <h1 data-i18n="studio">Capture studio</h1>
-    <button id="export" class="primary" disabled>
-      <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-i18n="exportZip">Export ZIP</span>
-    </button>
   </div>
   <p id="error" role="alert" hidden></p>
   <div class="workspace">
@@ -45,26 +42,15 @@
           <strong id="message"></strong>
         </div>
       </div>
-      <div class="controls row">
-        <button id="import" disabled><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg><span data-i18n="import">Import</span></button>
-        <input id="files" type="file" accept="image/jpeg,image/png" multiple hidden>
-        <button id="start" class="primary" hidden><span class="shutter"></span><span data-i18n="startCamera">Start camera</span></button>
-        <button id="shot" class="primary" hidden><span class="shutter"></span><span data-i18n="capture">Capture</span></button>
-        <button id="burst" data-i18n="keepShooting" hidden>Keep shooting</button>
-        <button id="record" class="primary" data-i18n="keepShooting" hidden>Keep shooting</button>
-        <button id="stop" data-i18n="stopCamera" hidden>Stop camera</button>
-        <span id="status" role="status"></span>
-      </div>
+      <p id="status" role="status"></p>
     </section>
     <section class="panel plan">
-      <div class="row"><h2 data-i18n="shotList">Shot list</h2><button id="add" data-i18n="addGroup" disabled>+ Group</button></div>
+      <div class="row"><h2 data-i18n="shotList">Shot list</h2></div>
       <p id="hint" data-i18n="hintChoose">Choose a group to collect or review.</p>
       <div id="groups"></div>
       <div class="total row"><span data-i18n="totalPhotos">Total photos</span><strong id="total">0</strong></div>
       <div id="watcher" hidden>
-        <button id="train" class="primary" data-i18n="trainWatcher" disabled>Train Watcher in browser</button>
         <p id="training" role="status" data-i18n="trainingAuto">Training starts automatically when every group reaches the goal.</p>
-        <p><a id="previewLink" href="/preview.html" data-i18n="openPreview">Open live preview</a></p>
       </div>
     </section>
   </div>
@@ -92,7 +78,6 @@
   <p id="reviewError" role="alert"></p>
   <div class="row">
     <button id="prev" data-i18n="prev">← Previous</button>
-    <button id="remove" data-i18n="remove" hidden>Remove</button>
     <button id="next" data-i18n="next">Next →</button>
   </div>
 </dialog>
