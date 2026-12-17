@@ -157,20 +157,19 @@ Use [the API reference](references/api.md) for device IDs and payloads.
 The capture camera does not change the deployment target. Watcher is `37`,
 not Grove Vision AI V2 (`36`). Choose **one** supported route:
 
-- Watcher classification (`37`, framework 1): local collection page trains with
-  TFJS (auto when goals are met, or **Train Watcher in browser**). Aim for 20
-  varied photos per group including the noise group; at least two groups and
-  two distinct photos each are required. Then use live `/preview.html`. After
-  the user can see results, ask whether to save to SenseCraft. Saving runs
-  `convert-watcher` (sends **both the model and the labeled photos**) and then
+- Browser image classification (`32` XIAO ESP32S3 Sense, `36` Grove Vision AI
+  V2, `37` Watcher, `41` A1102; framework 1): local collection page trains with
+  TFJS (auto when goals are met). Aim for 20 varied photos per group including
+  the noise group; at least two groups and two distinct photos each are
+  required. Then use live `/preview.html`. After the user can see results, ask
+  whether to save to SenseCraft. Saving runs `convert-watcher` (sends **both
+  the model and the labeled photos**, using the planned `device_type`) and then
   `save`. If the user declines, stop.
 - `detect-images` (framework 5): cloud detection for Watcher, Grove Vision AI
   V2 or A1102. Use the annotated collection or `--data-json` with at least
   10 unique images and verified object boxes.
 - `classify-recamera` (framework 11): reCamera (`40`) only, at least two
   class folders with 20 or more usable images each.
-- Other classification targets are not implemented here. Explain this before
-  collection; never substitute detection or a different device.
 - `detect-quick` (framework 3): only after explicit confirmation of text-only
   training without photos. State that no user images will be used.
 

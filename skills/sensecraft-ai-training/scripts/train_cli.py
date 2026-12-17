@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import html
 import io
 import json
 import mimetypes
@@ -34,6 +35,7 @@ DEFAULT_AI_API = "https://sensecraft.seeed.cc/aiserverapi/"
 MODEL_NAME_MAX = 64
 DESCRIPTION_MAX = 300
 # Console latestModel.vue getAdaptedsByDeviceType (training device -> model library devices).
+BROWSER_CLASSIFY_DEVICES = (32, 36, 37, 41)
 ADAPTEDS = {32: ["7"], 52: ["16"], 40: ["13"], 36: ["11", "12", "14"],
             37: ["11", "12", "14"], 41: ["11", "12", "14"]}
 DEVICE_NAMES = {32: "XIAO ESP32S3 Sense", 36: "Grove Vision AI V2", 37: "SenseCAP Watcher",
@@ -822,8 +824,8 @@ def cmd_classify_recamera(args: argparse.Namespace) -> None:
 
 def watcher_input(root):
     plan = dataset.read_plan(root)
-    if not plan or plan.get("device") != DEVICE_TYPES["watcher"]:
-        raise ValueError("Expected a Watcher collection.")
+    if not plan or plan.get("device") not in BROWSER_CLASSIFY_DEVICES:
+        raise ValueError("Expected a browser classification collection (Watcher, Grove Vision AI V2, A1102 or XIAO ESP32S3 Sense).")
     return build_dataset_json(root, user_id="", epochs=50, batch_size=16,
                               learning_rate=0.001, strip_prefix=False, max_per_class=None)
 
@@ -884,7 +886,7 @@ def cmd_convert_watcher(args: argparse.Namespace) -> None:
             for label, imgs in payload["images"].items()
         },
     }
-    framework, device = FRAMEWORK["classification-browser"], DEVICE_TYPES["watcher"]
+    framework, device = FRAMEWORK["classification-browser"], int(dataset.read_plan(root)["device"])
     fields = [("framework_type", framework), ("device_type", device)]
     resp = _train_post_multipart(
         creds, "v1/api/convert_by_json", fields,
@@ -1036,6 +1038,12 @@ def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
         labels = list(plan["groups"])
     if not labels:
         _die("Labels are required, in the same order as the trained model.")
+    counts = {}
+    if args.dir:
+        root = Path(args.dir)
+        for label in labels:
+            if (root / label).is_dir():
+                counts[label] = len(dataset.photos(root / label))
     name = (args.name or "").strip()
     if not name or len(name) > MODEL_NAME_MAX:
         _die(f"Model name must be 1-{MODEL_NAME_MAX} characters.")
@@ -1060,19 +1068,89 @@ def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
         "version": "1.0.0",
         "visibility": "private (only your account)",
         "training_job_id": args.model_id,
+        "_counts": counts,
         "_task": task,
         "_model_format": 5 if device == 40 else 2,
     }
+
+
+def _model_content(details: Dict[str, Any]) -> str:
+    """Rich-text model details (Console `content`) generated from the save details."""
+    esc = html.escape
+    items = []
+    for label in details["labels"]:
+        count = (details.get("_counts") or {}).get(label)
+        suffix = f" ({count} training photos)" if count else ""
+        items.append(f"<li><strong>{esc(label)}</strong>{esc(suffix)}</li>")
+    return (
+        f"<p>{esc(details['description'])}</p>"
+        "<h3>Labels</h3>"
+        f"<ul>{''.join(items)}</ul>"
+        "<h3>Model details</h3>"
+        "<ul>"
+        f"<li>Task: {esc(details['task'])}</li>"
+        f"<li>Target device: {esc(details['target_device'])}</li>"
+        f"<li>Format: {esc(details['format'])} ({esc(details['precision'])})</li>"
+        f"<li>Version: {esc(details['version'])}</li>"
+        f"<li>Training job: {esc(str(details['training_job_id']))}</li>"
+        "</ul>"
+        "<h3>How to use</h3>"
+        f"<p>Point the {esc(details['target_device'])} camera at the scene. "
+        "The model reports the label above with the highest score; deploy it from "
+        "the training assistant to run it on the device.</p>"
+    )
 
 
 def _public(details: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in details.items() if not k.startswith("_")}
 
 
+def _upload_cover(creds: Dict[str, Any], model_id: str, cover_path: Optional[Path]) -> str:
+    """Upload a model cover image (file_type=1, <=2MB) and return its file_url."""
+    if not cover_path or not cover_path.is_file():
+        return ""
+    from PIL import Image
+
+    with Image.open(cover_path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((800, 800), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=88)
+    raw = buf.getvalue()
+    slot = _ai_get(creds, "user/acquire_file_url", {"file_name": f"{model_id}_cover.jpg", "file_type": 1})
+    data = slot.get("data") or {}
+    if slot.get("code") not in (0, "0") or not data.get("upload_url") or not data.get("file_url"):
+        return ""
+    try:
+        with urlopen(Request(data["upload_url"], data=raw, method="PUT",
+                             headers={"Content-Type": "application/octet-stream"}), timeout=60):
+            pass
+    except (HTTPError, URLError):
+        return ""
+    return str(data["file_url"])
+
+
+def _pick_cover(args: argparse.Namespace, labels: List[str]) -> Optional[Path]:
+    if args.cover:
+        p = Path(args.cover)
+        if not p.is_file():
+            _die(f"Cover image not found: {p}")
+        return p
+    if args.dir and labels:
+        root = Path(args.dir)
+        for label in labels:
+            photos = dataset.photos(root / label)
+            if photos:
+                return photos[0]
+    return None
+
+
 def cmd_save(args: argparse.Namespace) -> None:
     details = _save_details(args)
+    cover_path = _pick_cover(args, details["labels"])
     if not args.confirm_save:
-        _print({"ok": True, "confirm_required": True, "model": _public(details)})
+        _print({"ok": True, "confirm_required": True, "model": _public(details),
+                "cover": str(cover_path) if cover_path else None})
         return
     creds = _load_creds()
     device, model_id = details["device_type"], args.model_id
@@ -1092,13 +1170,14 @@ def cmd_save(args: argparse.Namespace) -> None:
     stored = _fetch_bytes(f"{data['file_url']}?timestamp={int(time.time() * 1000)}")
     if len(stored) != len(raw):
         _die("Uploaded model file could not be verified. Nothing was saved.")
+    pic_url = _upload_cover(creds, model_id, cover_path)
     body = {
         "name": details["name"],
         "description": details["description"],
-        "content": "",
+        "content": _model_content(details),
         "preparation": [],
         "adapteds": ADAPTEDS[device],
-        "pic_url": "",
+        "pic_url": pic_url,
         "task": details["_task"],
         "labels": [{"object_id": i, "object_name": n} for i, n in enumerate(details["labels"])],
         "file_url": data["file_url"],
@@ -1117,7 +1196,8 @@ def cmd_save(args: argparse.Namespace) -> None:
         _die(f"Save to SenseCraft failed: {created.get('code')} {created.get('msg')}")
     saved_id = str(created["data"])
     view = _ai_get(creds, "model/view_model", {"model_id": saved_id})
-    out = {"ok": True, "saved_model_id": saved_id, "model": _public(details), "bytes": len(raw)}
+    out = {"ok": True, "saved_model_id": saved_id, "model": _public(details),
+           "pic_url": pic_url, "bytes": len(raw)}
     if view.get("code") in (0, "0") and isinstance(view.get("data"), dict):
         out["model"]["name"] = view["data"].get("name") or details["name"]
     _print(out)
@@ -1232,7 +1312,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
     plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device, "lang": lang}
     if args.himax_port or previous.get("port"):
         plan["port"] = args.himax_port or previous.get("port")
-    watcher = task == "classification" and device == DEVICE_TYPES["watcher"]
+    watcher = task == "classification" and device in BROWSER_CLASSIFY_DEVICES
     live = {"jpeg": b"", "seq": 0, "recording": False, "saved": 0, "skipped": 0, "cue": "", "error": ""}
     stop_live = Event()
     captured: Dict[str, Path] = {}
@@ -1648,6 +1728,7 @@ def build_parser() -> argparse.ArgumentParser:
     save.add_argument("--name", required=True)
     save.add_argument("--description", help="Defaults to task, device and labels")
     save.add_argument("--dir", help="Collection folder whose plan gives the label order")
+    save.add_argument("--cover", help="Cover image path; defaults to the first photo in --dir")
     save.add_argument("--label", action="append", help="Label in index order; repeat")
     save.add_argument("--confirm-save", action="store_true", help="Without it, only print the details")
     save.set_defaults(func=cmd_save)

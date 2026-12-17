@@ -1,5 +1,6 @@
 "use strict";
 
+const BROWSER_CLASSIFY_DEVICES = new Set([32, 36, 37, 41]);
 const $ = id => document.getElementById(id);
 const video = $("video");
 const review = $("review");
@@ -42,7 +43,7 @@ function render() {
   $("hint").textContent = task === "detection"
     ? t("hintDetect")
     : t("hintClassify");
-  const watcherTrain = task === "classification" && collection.device === 37;
+  const watcherTrain = task === "classification" && BROWSER_CLASSIFY_DEVICES.has(collection.device);
   $("watcher").hidden = !watcherTrain;
   if (watcherTrain && collection.trained && !savedLocally) {
     const acc = collection.validation?.accuracy;
@@ -215,7 +216,7 @@ async function runWatcherTrain() {
 }
 
 function maybeAutoTrain() {
-  if (autoTrainStarted || busy || collection?.device !== 37 || collection?.task !== "classification") return;
+  if (autoTrainStarted || busy || !BROWSER_CLASSIFY_DEVICES.has(collection?.device) || collection?.task !== "classification") return;
   if (collection.trained) return;
   const { groups, goal } = collection;
   if (groups.length < 2 || groups.some(group => group.photos.length < goal)) return;
