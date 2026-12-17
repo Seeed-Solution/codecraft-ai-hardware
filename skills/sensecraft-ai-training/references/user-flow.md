@@ -6,41 +6,49 @@ and [api.md](api.md) for the training contracts.
 
 ```mermaid
 flowchart TD
-  A{Image source known?} -->|No| B["Ask: computer camera or device camera?<br/>Accept existing photos. Wait for the answer."]
+  A{Image or sound source known?} -->|No| B["Ask: computer or device camera / microphone?<br/>Accept existing photos. Wait for the answer."]
   A -->|Yes| C["Clarify the desired result only if unclear"]
   B -->|Source chosen| C
-  C --> D["Agent proposes labels or boxes, shots and counts"]
+  C --> D["Agent proposes labels or boxes, shots or sounds and counts"]
   D --> E["Check target support and agree on the plan"]
   E -->|Planning only| Stop["Stop before execution"]
   E -->|Proceed| Preview["Offer local photo preview with the agreed groups and counts"]
   Preview --> F{Selected source}
-  F -->|Computer| G["Verify webcam and permission for local or browser capture"]
-  F -->|Device| H["Verify device and transfer path; confirm Watcher Himax port before sampling"]
+  F -->|Computer| G["Verify webcam or microphone and permission for browser capture"]
+  F -->|Device| H["Verify device, firmware and transfer path; confirm the serial port before sampling"]
   F -->|Existing images| I["Inspect files and map them to the plan"]
   G --> J{Capture available?}
-  H --> J
+  H --> FW{SenseCraft firmware for this task?}
+  FW -->|Yes| J
+  FW -->|No: firmware_required| FW2["Show flash-firmware plan; flash SenseCraft firmware after approval"]
+  FW2 --> J
   J -->|No| K["Explain blocker and wait for user direction"]
-  J -->|Yes| L["Show the live picture, then shoot continuously while prompting angle changes"]
-  I --> M["Check images, labels or boxes and report usable counts"]
+  J -->|Yes| L["Show the live picture or waveform, then record continuously while prompting changes"]
+  I --> M["Check images, sounds, labels or boxes and report usable counts"]
   L --> M
   M -->|Missing samples| F
   M -->|Collection complete| N{Training requested?}
   N -->|No| O["Keep the dataset local"]
   N -->|Yes| P{Agreed route}
-  P -->|Watcher classification| W["Auto-train in local page when goals are met"]
-  W --> Prev["Preview opens the camera and classifies continuously"]
+  P -->|Browser image or sound classification| W["Auto-train in local page when goals are met"]
+  W --> Prev["Live preview classifies the camera or microphone continuously"]
   Prev --> Ask["Ask whether to save the model to SenseCraft (name, labels, device)"]
   Ask -->|Yes| Q
   Ask -->|No| O
   P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
   R["Explicitly requested and confirmed text-only training"] --> Q
   Q --> S["Check auth; Device Flow only if needed"]
-  S --> T["Submit the agreed cloud training or Watcher conversion and poll status"]
+  S --> T["Submit the agreed cloud training or browser-model conversion and poll status"]
   T -->|done| U["Save to the private SenseCraft library; report model details"]
   T -->|error or timeout| V["Report status and model ID"]
-  U --> X{Deploy to Watcher requested?}
-  X -->|Yes| Y["Confirm Himax port and flash approval; agent downloads and flashes"]
+  U --> X{Deploy requested?}
+  X -->|Serial device| Y["Show plan incl. firmware update; flash after approval"]
+  X -->|reCamera| Y2["Open the device workspace with the model"]
+  X -->|reCamera Pro| Y3["Local page hands the model to the device page"]
   X -->|No| Z["Done; no website steps needed"]
+  Y --> T1["Device test page shows on-device results; user tries each target"]
+  Y2 --> T1
+  Y3 --> T1
 ```
 
 ## Conversation boundaries
@@ -49,7 +57,8 @@ flowchart TD
   question with authentication, links, class setup or training commands.
 - For a cup project, after the source is known, clarify whether the user
   needs to know if a cup is present, which kind it is, or where it is.
-  Design the groups or boxes from that answer. Always include an empty/other
+  Design the groups or boxes from that answer. Sound models always start
+  with a Background Noise group. Always include an empty/other
   noise group for classification unless the user refuses. Avoid telling the
   user to place objects far away (e.g., 1 m+) on wide-angle cameras; judge
   visibility from the actual captured frames.
@@ -57,19 +66,27 @@ flowchart TD
   progress checks and supported training steps. Do not ask the user to
   complete an entire collection or training workflow and report back.
 - Share the local `collect-serve` URL before capture so the user can see the
-  live picture and follow its angle prompts. The page has no operation
+  live picture or waveform and follow its prompts. The page has no operation
   buttons: the user only moves the object or camera, and the agent switches
   groups (`collect-select`) and starts/stops shooting (`collect-record`)
   from chat. Use `collect-record` for a
-  continuous burst; do not take blind batches. After Watcher classification
-  goals are met, the page auto-trains and opens `/preview.html`, which starts
-  the camera and keeps inferring without another click. In that same update,
+  continuous burst; do not take blind batches. After browser classification
+  goals are met, the page auto-trains; image pages open `/preview.html` and
+  sound pages show live scores, without another click. In that same update,
   ask whether to save the model to SenseCraft. Wait for the answer before
   login or conversion. Check saved
   boxes for every detection image. Do not open a browser for login without an
-  explicit request. Watcher conversion sends the trained model and labeled
-  photos; local training alone sends neither.
+  explicit request. Browser-model conversion sends the trained model and the
+  labeled photos or sound samples; local training alone sends neither.
 - "Save to SenseCraft" means convert, then `save` into the user's private
   model library, then report the model details. Do not send the user to the
   website's training history or deploy page. Deployment is done by the agent
-  with `deploy-watcher` after port confirmation and flash approval.
+  with `deploy`: serial devices after port confirmation and approval of the
+  flash plan (firmware updates need their own approval), reCamera through its
+  workspace page, reCamera Pro through the local deploy page. Every deploy
+  ends on a test page with the device's own results, so tell the user what
+  to try there.
+- When the device does not run the SenseCraft firmware the task needs,
+  collection and deploy cannot work. Offer to install it from SenseCraft with
+  `flash-firmware` (plan first, then flash after approval); never erase the
+  chip or ask the user to find firmware themselves.

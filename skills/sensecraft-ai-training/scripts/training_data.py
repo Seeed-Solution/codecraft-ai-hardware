@@ -45,7 +45,7 @@ def read_plan(root):
     if not path.exists():
         return None
     plan = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(plan, dict) or plan.get("task") not in ("classification", "detection"):
+    if not isinstance(plan, dict) or plan.get("task") not in ("classification", "detection", "audio"):
         raise ValueError("Invalid collection plan.")
     validate_groups(root, plan.get("groups"))
     if plan["task"] == "detection" and len(plan["groups"]) != 1:

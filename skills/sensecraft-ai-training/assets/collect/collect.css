@@ -130,6 +130,8 @@ dialog::backdrop { background: #091a20cc; }
 #watcher { margin-top: 16px; display: grid; gap: 10px; }
 #watcher a { color: var(--teal); font-weight: 600; }
 .preview-body { background: #e7f1ee; }
+#hint { margin: -10px 0 16px; }
+#testLink:not([hidden]) { display: inline-block; margin-top: 14px; padding: 11px 15px; border: 1px solid var(--teal); border-radius: 8px; text-decoration: none; }
 .optic {
   position: relative;
   width: min(920px, 100%);
@@ -173,6 +175,13 @@ dialog::backdrop { background: #091a20cc; }
 .hud-row b { grid-area: name; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-row span { grid-area: value; }
 .hud-row i { grid-area: bar; display: block; height: 7px; width: 0; border-radius: 99px; box-shadow: 0 0 12px currentColor; }
+#scope { position: absolute; inset: 0; width: 100%; height: 100%; }
+#live { padding: 16px 18px 4px; display: grid; gap: 8px; }
+.camera > #status { margin: 0; padding: 0 18px 14px; }
+#live #top { font: 700 22px var(--mono); color: var(--teal); }
+#live #scores { display: grid; gap: 8px; }
+#live .hud-row { color: var(--ink); }
+.wave { display: block; width: 100%; height: 100%; background: #102a32; }
 @media (max-width: 800px) {
   .workspace { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .plan { padding: 16px; }

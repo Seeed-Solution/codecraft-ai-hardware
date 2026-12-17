@@ -11,6 +11,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import sys
 import tempfile
 import time
@@ -35,11 +36,16 @@ DEFAULT_AI_API = "https://sensecraft.seeed.cc/aiserverapi/"
 MODEL_NAME_MAX = 64
 DESCRIPTION_MAX = 300
 # Console latestModel.vue getAdaptedsByDeviceType (training device -> model library devices).
-BROWSER_CLASSIFY_DEVICES = (32, 36, 37, 41)
+BROWSER_CLASSIFY_DEVICES = (32, 36, 37, 41, 53)
+# Console audioClassification.vue device selector.
+AUDIO_DEVICES = (32, 52, 53)
+# 53 resolves through user/get_constant device_type_array (uniform_type 53); "53" is the fallback.
 ADAPTEDS = {32: ["7"], 52: ["16"], 40: ["13"], 36: ["11", "12", "14"],
-            37: ["11", "12", "14"], 41: ["11", "12", "14"]}
+            37: ["11", "12", "14"], 41: ["11", "12", "14"], 53: ["53"]}
 DEVICE_NAMES = {32: "XIAO ESP32S3 Sense", 36: "Grove Vision AI V2", 37: "SenseCAP Watcher",
-                40: "reCamera", 41: "SenseCAP A1102", 52: "ReSpeaker"}
+                40: "reCamera", 41: "SenseCAP A1102", 52: "ReSpeaker", 53: "reCamera Pro"}
+# Console recamera/index.vue: USB network address of a reCamera.
+RECAMERA_USB_IP = "192.168.42.1"
 # Same OAuth client as sensecraft-cli (browser Device Flow; no password in chat)
 OAUTH_CLIENT_ID = "sensecraft-cli"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -58,6 +64,7 @@ DEVICE_TYPES = {
     "a1102": 41,
     "watcher": 37,
     "xiao-esp32s3-sense": 32,
+    "respeaker": 52,
     "recamera": 40,
     "recamera-pro": 53,
 }
@@ -180,8 +187,12 @@ def _request(
         _die(f"network error: {e}")
 
 
-def _auth_headers(creds: Dict[str, Any]) -> Dict[str, str]:
-    return {"Authorization": str(creds["token"])}
+def _auth_headers(creds: Dict[str, Any], bearer: bool = False) -> Dict[str, str]:
+    # audioModelExport.authorizationHeader: the reCamera Pro model upload uses a Bearer token.
+    token = str(creds["token"])
+    if bearer and not token.lower().startswith("bearer "):
+        token = f"Bearer {token}"
+    return {"Authorization": token}
 
 
 def _refresh(creds: Dict[str, Any]) -> bool:
@@ -211,13 +222,13 @@ def _refresh(creds: Dict[str, Any]) -> bool:
     return True
 
 
-def _authorized_request(creds, method, url, *, timeout, data=None, content_type=None):
-    headers = _auth_headers(creds)
+def _authorized_request(creds, method, url, *, timeout, data=None, content_type=None, bearer=False):
+    headers = _auth_headers(creds, bearer)
     if content_type:
         headers["Content-Type"] = content_type
     result = _request(method, url, headers=headers, timeout=timeout, data=data)
     if str(result.get("code")) in AUTH_ERRORS and _refresh(creds):
-        headers.update(_auth_headers(creds))
+        headers.update(_auth_headers(creds, bearer))
         result = _request(method, url, headers=headers, timeout=timeout, data=data)
     return result
 
@@ -486,19 +497,20 @@ def _train_post_multipart(
     files: Optional[List[Tuple[str, str, bytes, str]]] = None,
     *,
     query: Optional[Dict[str, Any]] = None,
+    bearer: bool = False,
 ) -> Dict[str, Any]:
     train_api = creds.get("train_api") or DEFAULT_TRAIN_API
     body, ctype = _multipart(fields, files)
     url = _join(train_api, path)
     if query:
         url += "?" + urlencode(query)
-    return _authorized_request(creds, "POST", url, data=body, content_type=ctype, timeout=180)
+    return _authorized_request(creds, "POST", url, data=body, content_type=ctype, timeout=300, bearer=bearer)
 
 
 def cmd_records(args: argparse.Namespace) -> None:
     creds = _load_creds()
-    fw = args.framework or "1,3,5,11"
-    devices = args.device or "36,41,37,32,40,53"
+    fw = args.framework or "1,3,5,7,11"
+    devices = args.device or "36,41,37,32,40,52,53"
     resp = _train_get(
         creds,
         "v1/api/get_training_records",
@@ -822,10 +834,11 @@ def cmd_classify_recamera(args: argparse.Namespace) -> None:
     _finish_job(args, creds, resp, device, framework, classes=payload["classes"])
 
 
-def watcher_input(root):
+def browser_input(root):
     plan = dataset.read_plan(root)
-    if not plan or plan.get("device") not in BROWSER_CLASSIFY_DEVICES:
-        raise ValueError("Expected a browser classification collection (Watcher, Grove Vision AI V2, A1102 or XIAO ESP32S3 Sense).")
+    if not plan or plan.get("task") != "classification" or plan.get("device") not in BROWSER_CLASSIFY_DEVICES:
+        raise ValueError("Expected a browser classification collection (Watcher, Grove Vision AI V2, A1102, "
+                         "XIAO ESP32S3 Sense or reCamera Pro).")
     return build_dataset_json(root, user_id="", epochs=50, batch_size=16,
                               learning_rate=0.001, strip_prefix=False, max_per_class=None)
 
@@ -846,12 +859,73 @@ def _resize_data_url(data_url: str, size: int) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def cmd_convert_watcher(args: argparse.Namespace) -> None:
+def _convert_audio(args: argparse.Namespace, root: Path) -> None:
+    import audio_data
+
+    path = root / audio_data.MODEL_FILE
+    if not path.is_file():
+        _die("Train the sound classifier in the local collection page first.")
+    model = json.loads(path.read_text(encoding="utf-8"))
+    plan, groups, found, weights = audio_data.validate_model(model, root)
+    audio_data.check_counts(groups, found)
+    device = plan.get("device")
+    if device not in AUDIO_DEVICES:
+        _die("Sound classification targets XIAO ESP32S3 Sense, ReSpeaker or reCamera Pro.")
+    details = {"classes": groups, "samples": {g: len(found[g]) for g in groups}, "validation": model["validation"]}
+    if args.check_only:
+        _print({"ok": True, **details})
+        return
+    creds = _load_creds()
+    suffix = f"{creds['user_id']}-{uuid.uuid4().hex}"
+    topology = model["topology"]
+    if device == 53:
+        # audioModelExport.buildTfjsModelTripleFiles: background noise keeps its internal label.
+        tfjs = str(model.get("tfjsVersion") or "1.3.1")
+        export = [audio_data.NOISE_LABEL] + groups[1:]
+        model_json = {
+            "modelTopology": topology["modelTopology"],
+            "weightsManifest": [{"paths": ["model.weights.bin"], "weights": topology["weightsManifest"][0]["weights"]}],
+            "format": "layers-model",
+            "generatedBy": f"TensorFlow.js tfjs-layers v{tfjs}",
+            "convertedBy": None,
+        }
+        files = [
+            ("model.json", "model.json", json.dumps(model_json, indent=2).encode(), "application/json"),
+            ("model.weights.bin", "model.weights.bin", weights, "application/octet-stream"),
+            ("metadata.json", "metadata.json",
+             json.dumps(audio_data.tfjs_metadata(export, tfjs), indent=2).encode(), "application/json"),
+        ]
+    else:
+        files = [
+            ("model.json", "model.json", json.dumps(topology).encode(), "application/json"),
+            ("model.weights.bin", "model.weights.bin", weights, "application/octet-stream"),
+        ]
+    uploaded = _train_post_multipart(creds, f"v1/api/upload_model/sensecraft-model-{suffix}", [], files,
+                                     bearer=device == 53)
+    if not _service_ok(uploaded):
+        _die("Model upload failed: "
+             f"{uploaded.get('code')} {uploaded.get('msg') or uploaded.get('message')}. Conversion was not submitted.")
+    data, wav_zip = audio_data.convert_payload(creds["user_id"], groups, found, model)
+    framework = FRAMEWORK["audio"]
+    fields = [("framework_type", framework), ("device_type", device)]
+    resp = _train_post_multipart(
+        creds, "v1/api/convert_by_json", fields,
+        [("file", f"sensecraft-audio-tf-{suffix}.json", json.dumps(data).encode(), "application/json"),
+         ("rawData_zip", f"audio-samples-{suffix}.zip", wav_zip, "application/zip")],
+        query={"user_id": creds["user_id"], "appid": creds.get("appid") or DEFAULT_APPID, **dict(fields)},
+    )
+    _finish_job(args, creds, resp, device, framework, upload=uploaded.get("message"), **details)
+
+
+def cmd_convert_browser(args: argparse.Namespace) -> None:
     root = Path(args.dir)
-    payload = watcher_input(root)
+    plan = dataset.read_plan(root)
+    if plan and plan.get("task") == "audio":
+        return _convert_audio(args, root)
+    payload = browser_input(root)
     path = root / browser_training.MODEL_FILE
     if not path.is_file():
-        _die("Train the Watcher classifier in the local collection page first.")
+        _die("Train the classifier in the local collection page first.")
     model = json.loads(path.read_text(encoding="utf-8"))
     weights = browser_training.validate(model, payload)
     details = {"classes": payload["classes"], "validation": model["validation"]}
@@ -1029,25 +1103,31 @@ def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
     device = _resolve_device(args.device)
     framework = _resolve_framework(args.framework)
     if device not in ADAPTEDS:
-        _die("Saving is supported for Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense and reCamera.")
+        _die("Saving is supported for Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense, "
+             "ReSpeaker, reCamera and reCamera Pro.")
+    task = _task_for(framework)
+    if task == 6 and device not in AUDIO_DEVICES:
+        _die("Sound models are saved for XIAO ESP32S3 Sense, ReSpeaker or reCamera Pro.")
     labels = [x.strip() for x in args.label or [] if x.strip()]
-    if args.dir:
-        plan = dataset.read_plan(Path(args.dir))
+    root = Path(args.dir) if args.dir else None
+    if root:
+        plan = dataset.read_plan(root)
         if not plan:
             _die("No collection plan in --dir; pass --label in label-index order instead.")
         labels = list(plan["groups"])
     if not labels:
         _die("Labels are required, in the same order as the trained model.")
     counts = {}
-    if args.dir:
-        root = Path(args.dir)
+    if root:
+        import audio_data
+
+        count = (lambda f: len(audio_data.samples(f))) if task == 6 else (lambda f: len(dataset.photos(f)))
         for label in labels:
             if (root / label).is_dir():
-                counts[label] = len(dataset.photos(root / label))
+                counts[label] = count(root / label)
     name = (args.name or "").strip()
     if not name or len(name) > MODEL_NAME_MAX:
         _die(f"Model name must be 1-{MODEL_NAME_MAX} characters.")
-    task = _task_for(framework)
     kind = {1: "Object detection", 2: "Image classification", 6: "Sound classification"}[task]
     description = (args.description or "").strip() or (
         f"{kind} for {DEVICE_NAMES[device]}. Labels: {', '.join(labels)}. "
@@ -1055,6 +1135,11 @@ def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
     )
     if len(description) > DESCRIPTION_MAX:
         _die(f"Description must be at most {DESCRIPTION_MAX} characters.")
+    # Console trainModelSaveUtils resolveTrainModelFormat / resolveTrainModelPrecision.
+    if device == 53:
+        fmt = "ALPKG or TFJS ZIP (from the converted file)" if task == 6 else "RKNN"
+    else:
+        fmt = "cvimodel" if device == 40 else "TFLite"
     return {
         "name": name,
         "description": description,
@@ -1062,26 +1147,53 @@ def _save_details(args: argparse.Namespace) -> Dict[str, Any]:
         "task": kind,
         "target_device": DEVICE_NAMES[device],
         "device_type": device,
-        # Console trainModelSaveUtils: tflite for 32/36/37/41/52, cvimodel for reCamera.
-        "format": "cvimodel" if device == 40 else "TFLite",
-        "precision": "INT8",
+        "format": fmt,
+        "precision": "FLOAT32" if device == 53 and task == 6 else "INT8",
         "version": "1.0.0",
         "visibility": "private (only your account)",
         "training_job_id": args.model_id,
         "_counts": counts,
         "_task": task,
-        "_model_format": 5 if device == 40 else 2,
+        "_framework": framework,
     }
+
+
+def _model_format(device: int, task: int, ext: str) -> int:
+    if device == 53:
+        if task != 6:
+            return 6
+        return 7 if ext == "alpkg" else 8
+    return 5 if device == 40 else 2
+
+
+def _adapteds(creds: Dict[str, Any], device: int) -> List[str]:
+    """latestModel.vue getAdaptedsByDeviceType."""
+    if device != 53:
+        return ADAPTEDS[device]
+    constants = _ai_get(creds, "user/get_constant", {})
+    for item in ((constants.get("data") or {}).get("device_type_array") or []) if isinstance(
+            constants.get("data"), dict) else []:
+        if isinstance(item, dict) and str(item.get("uniform_type")) == "53" and item.get("id") is not None:
+            return [str(item["id"])]
+    return ADAPTEDS[53]
 
 
 def _model_content(details: Dict[str, Any]) -> str:
     """Rich-text model details (Console `content`) generated from the save details."""
     esc = html.escape
+    sound = details["_task"] == 6
     items = []
     for label in details["labels"]:
         count = (details.get("_counts") or {}).get(label)
-        suffix = f" ({count} training photos)" if count else ""
+        unit = "1-second sound samples" if sound else "training photos"
+        suffix = f" ({count} {unit})" if count else ""
         items.append(f"<li><strong>{esc(label)}</strong>{esc(suffix)}</li>")
+    device = esc(details["target_device"])
+    usage = (f"<p>Run it on the {device} microphone. The model listens in 1-second windows and reports "
+             "the label above with the highest score; Background Noise means none of the sounds was heard. "
+             if sound else
+             f"<p>Point the {device} camera at the scene. The model reports the label above with the "
+             "highest score; ")
     return (
         f"<p>{esc(details['description'])}</p>"
         "<h3>Labels</h3>"
@@ -1089,15 +1201,13 @@ def _model_content(details: Dict[str, Any]) -> str:
         "<h3>Model details</h3>"
         "<ul>"
         f"<li>Task: {esc(details['task'])}</li>"
-        f"<li>Target device: {esc(details['target_device'])}</li>"
+        f"<li>Target device: {device}</li>"
         f"<li>Format: {esc(details['format'])} ({esc(details['precision'])})</li>"
         f"<li>Version: {esc(details['version'])}</li>"
         f"<li>Training job: {esc(str(details['training_job_id']))}</li>"
         "</ul>"
         "<h3>How to use</h3>"
-        f"<p>Point the {esc(details['target_device'])} camera at the scene. "
-        "The model reports the label above with the highest score; deploy it from "
-        "the training assistant to run it on the device.</p>"
+        f"{usage}deploy it from the training assistant to run it on the device.</p>"
     )
 
 
@@ -1130,40 +1240,67 @@ def _upload_cover(creds: Dict[str, Any], model_id: str, cover_path: Optional[Pat
     return str(data["file_url"])
 
 
-def _pick_cover(args: argparse.Namespace, labels: List[str]) -> Optional[Path]:
+def _pick_cover(args: argparse.Namespace, details: Dict[str, Any]) -> Optional[Path]:
     if args.cover:
         p = Path(args.cover)
         if not p.is_file():
             _die(f"Cover image not found: {p}")
         return p
-    if args.dir and labels:
-        root = Path(args.dir)
-        for label in labels:
-            photos = dataset.photos(root / label)
-            if photos:
-                return photos[0]
+    if not args.dir:
+        return None
+    root = Path(args.dir)
+    if details["_task"] == 6:
+        import audio_data
+
+        # A target sound, not background noise, makes the clearer waveform cover.
+        for label in details["labels"][1:] + details["labels"][:1]:
+            if (root / label).is_dir():
+                found = audio_data.samples(root / label)
+                if found:
+                    cover = Path(tempfile.mkstemp(prefix="sensecraft-cover-", suffix=".jpg")[1])
+                    cover.write_bytes(audio_data.waveform_cover(found[0]))
+                    return cover
+        return None
+    for label in details["labels"]:
+        photos = dataset.photos(root / label)
+        if photos:
+            return photos[0]
     return None
 
 
 def cmd_save(args: argparse.Namespace) -> None:
     details = _save_details(args)
-    cover_path = _pick_cover(args, details["labels"])
+    cover_path = _pick_cover(args, details)
     if not args.confirm_save:
         _print({"ok": True, "confirm_required": True, "model": _public(details),
                 "cover": str(cover_path) if cover_path else None})
         return
     creds = _load_creds()
-    device, model_id = details["device_type"], args.model_id
+    device, model_id, task = details["device_type"], args.model_id, details["_task"]
     raw = _fetch_train_model(creds, model_id, device)
+    ext = ""
+    if device == 53:
+        # downloadAndUploadTrainModelFile: reCamera Pro keeps the converted file extension.
+        info = _train_get(creds, "v1/api/get_model_info", {
+            "user_id": creds["user_id"], "model_id": model_id, "device_type": device,
+            "framework_type": details["_framework"]})
+        data = info.get("data") if isinstance(info.get("data"), dict) else {}
+        ext = str(data.get("display_ext") or "").strip().lstrip(".").lower()
+        if not ext and task == 6:
+            import audio_data
+
+            ext = "alpkg" if audio_data.is_alpkg(raw) else "zip"
+        ext = ext or "rknn"
+        details["format"] = {"rknn": "RKNN", "alpkg": "ALPKG", "zip": "TFJS ZIP"}.get(ext, ext.upper())
     # Console trainModelSaveUtils.downloadAndUploadTrainModelFile: store the file, then create_model.
-    file_name = f"{model_id}_vela.tflite"
+    file_name = f"{model_id}.{ext}" if device == 53 else f"{model_id}_vela.tflite"
     slot = _ai_get(creds, "user/acquire_file_url", {"file_name": file_name, "file_type": 2})
     data = slot.get("data") or {}
     if slot.get("code") not in (0, "0") or not data.get("upload_url") or not data.get("file_url"):
         _die(f"Could not get a storage slot: {slot.get('code')} {slot.get('msg')}")
     try:
         with urlopen(Request(data["upload_url"], data=raw, method="PUT",
-                             headers={"Content-Type": "application/octet-stream"}), timeout=180):
+                             headers={"Content-Type": "application/octet-stream"}), timeout=300):
             pass
     except (HTTPError, URLError):
         _die("Model file upload failed. Nothing was saved.")
@@ -1176,17 +1313,17 @@ def cmd_save(args: argparse.Namespace) -> None:
         "description": details["description"],
         "content": _model_content(details),
         "preparation": [],
-        "adapteds": ADAPTEDS[device],
+        "adapteds": _adapteds(creds, device),
         "pic_url": pic_url,
-        "task": details["_task"],
+        "task": task,
         "labels": [{"object_id": i, "object_name": n} for i, n in enumerate(details["labels"])],
         "file_url": data["file_url"],
         "version": details["version"],
         "checksum": hashlib.md5(raw).hexdigest(),
         "be_public": 0,
-        "precision": "1",
+        "precision": "3" if device == 53 and task == 6 else "1",
         "scenario": "1",
-        "model_format": details["_model_format"],
+        "model_format": _model_format(device, task, ext),
     }
     created = _authorized_request(
         creds, "POST", _join(creds.get("ai_api") or DEFAULT_AI_API, "model/create_model"),
@@ -1203,30 +1340,249 @@ def cmd_save(args: argparse.Namespace) -> None:
     _print(out)
 
 
-def cmd_deploy_watcher(args: argparse.Namespace) -> None:
-    import watcher_flash
-
-    creds = _load_creds()
-    # Console watcher/deploy.vue deployFn -> getModelFile -> getFile: library model by saved id.
-    view = _ai_get(creds, "model/view_model", {"model_id": args.saved_id})
+def _saved_model(creds: Dict[str, Any], saved_id: str) -> Tuple[Dict[str, Any], Dict[str, Any], str]:
+    """Console deploy getModelFile: library model detail plus apply_model snapshot and file URL."""
+    view = _ai_get(creds, "model/view_model", {"model_id": saved_id})
     detail = view.get("data") if view.get("code") in (0, "0") else None
     if not isinstance(detail, dict):
         _die(f"Saved model not found: {view.get('code')} {view.get('msg')}")
-    adapted = {str(x.get("id") if isinstance(x, dict) else x) for x in detail.get("adapteds") or []}
-    if adapted and not adapted & set(ADAPTEDS[DEVICE_TYPES["watcher"]]):
-        _die("This saved model is not for SenseCAP Watcher.")
-    classes = [x.get("object_name") for x in detail.get("labels") or []]
-    summary = {"saved_model_id": args.saved_id, "name": detail.get("name"),
-               "labels": classes, "target_device": DEVICE_NAMES[37], "port": args.port}
-    if not args.confirm_flash:
-        _print({"ok": True, "confirm_required": True, "deploy": summary})
-        return
-    applied = _ai_get(creds, "model/apply_model", {"model_id": args.saved_id})
+    applied = _ai_get(creds, "model/apply_model", {"model_id": saved_id})
     try:
         snapshot = json.loads((applied.get("data") or {}).get("model_snapshot") or "")
-        url = snapshot["arguments"]["url"]
-    except (TypeError, ValueError, KeyError):
+        url = str(snapshot["arguments"]["url"]).strip().split("?timestamp=")[0]
+    except (TypeError, ValueError, KeyError, AttributeError):
         _die(f"Saved model file is not available: {applied.get('code')} {applied.get('msg')}")
+    return detail, snapshot, url
+
+
+def _adapted_to(detail: Dict[str, Any], device: int, creds: Dict[str, Any]) -> bool:
+    adapted = {str(x.get("id") if isinstance(x, dict) else x) for x in detail.get("adapteds") or []}
+    return not adapted or bool(adapted & set(_adapteds(creds, device)))
+
+
+def _deploy_file_name(name: str, ext: str) -> str:
+    """recameraProModelDeploy.buildDeployFileName."""
+    base = re.sub(r"\.(rknn|alpkg|zip|tflite|tfjs|onnx|pt|pth|bin|cvimodel|engine|h5|pb|param)$", "",
+                  str(name or "").strip(), flags=re.I)
+    base = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fa5.-]+", "_", base)
+    base = re.sub(r"_{2,}", "_", base)
+    base = re.sub(r"[._-]+$", "", re.sub(r"^[._-]+", "", base))[:120]
+    return f"{base}{ext}" if base else f"model{ext}"
+
+
+def _device_origin(value: str) -> str:
+    """rc2ModelDeploy.normalizeDeviceOrigin."""
+    candidate = str(value or "").strip()
+    if not candidate:
+        _die("Give the reCamera Pro address with --ip.")
+    if not re.match(r"^https?://", candidate, re.I):
+        candidate = f"http://{candidate}"
+    parts = urlsplit(candidate)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        _die("Invalid reCamera Pro address.")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _deploy_recamera(args: argparse.Namespace) -> None:
+    import webbrowser
+
+    # CreateApplicationDialog.gotoWorkspace: train job -> action=train, library model -> action=model.
+    ip = (args.ip or RECAMERA_USB_IP).strip()
+    if not re.fullmatch(r"(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)){3}", ip):
+        _die("Give the reCamera IPv4 address with --ip.")
+    if bool(args.model_id) == bool(args.saved_id):
+        _die("Pass either --model-id (training job) or --saved-id (saved model) for reCamera.")
+    creds = _load_creds()
+    action, model_id = ("train", args.model_id) if args.model_id else ("model", args.saved_id)
+    name = args.name or ""
+    if args.saved_id:
+        view = _ai_get(creds, "model/view_model", {"model_id": args.saved_id})
+        if view.get("code") not in (0, "0") or not isinstance(view.get("data"), dict):
+            _die(f"Saved model not found: {view.get('code')} {view.get('msg')}")
+        name = name or view["data"].get("name") or ""
+    summary = {"target_device": DEVICE_NAMES[40], "ip": ip, "action": action, "model_id": model_id, "name": name}
+    if not args.confirm_open:
+        _print({"ok": True, "confirm_required": True, "deploy": summary})
+        return
+    url = (f"http://{ip}/#/workspace?token={creds['token']}&refresh_token={creds.get('refresh_token') or ''}"
+           f"&action={action}&model_id={model_id}")
+    if name:
+        url += "&model_name=" + quote(name, safe="")
+    # The URL carries the session token; open it without printing it.
+    opened = webbrowser.open(url, new=2)
+    _print({"ok": bool(opened), "deploy": summary, "opened": bool(opened),
+            "next": "Finish deployment in the reCamera workspace tab."})
+    if not opened:
+        raise SystemExit(1)
+
+
+def _deploy_recamera_pro(args: argparse.Namespace) -> None:
+    import audio_data
+    import webbrowser
+
+    if not args.saved_id:
+        _die("Pass --saved-id for reCamera Pro.")
+    origin = _device_origin(args.ip or "")
+    creds = _load_creds()
+    detail, snapshot, url = _saved_model(creds, args.saved_id)
+    if not _adapted_to(detail, 53, creds):
+        _die("This saved model is not for reCamera Pro.")
+    task = int(detail.get("task") or snapshot.get("task") or 0)
+    if task not in (2, 6):
+        _die("reCamera Pro deployment here supports image and sound classification models.")
+    classes = [str(x.get("object_name")).strip() for x in detail.get("labels") or []
+               if isinstance(x, dict) and str(x.get("object_name") or "").strip()]
+    if not classes:
+        _die("The saved model has no labels.")
+    name = str(detail.get("name") or "model")
+    kind = "alpkg" if task == 6 else "rknn"
+    file_name = _deploy_file_name(name, f".{kind}")
+    summary = {"target_device": DEVICE_NAMES[53], "device": origin, "saved_model_id": args.saved_id,
+               "name": name, "labels": classes, "file": file_name}
+    if not args.confirm_deploy:
+        _print({"ok": True, "confirm_required": True, "deploy": summary})
+        return
+    raw = _fetch_bytes(url)
+    if task == 6:
+        # deployAlpkgModel: model_format 7 is ALPKG, 8 a TFJS ZIP that is wrapped first.
+        fmt = int(detail.get("model_format") or snapshot.get("model_format") or 0)
+        alpkg = fmt == 7 or (fmt != 8 and audio_data.is_alpkg(raw))
+        raw = audio_data.rename_alpkg(raw, name) if alpkg else audio_data.tfjs_zip_to_alpkg(raw, name)
+        plan = {"kind": "alpkg"}
+    else:
+        if not raw or len(raw) > 500 * 1024 * 1024:
+            _die("The saved RKNN model file is empty or too large.")
+        plan = {"kind": "rknn", "modelConfig": {"algorithm": "classify", "classes": classes, "task": 2,
+                                                "ai_framework": "", "attr": {"conf": 0, "iou": 0}}}
+    plan.update({"origin": origin, "fileName": file_name, "name": name, "classes": classes})
+    result = _serve_deploy_page(plan, raw, args.lang, args.timeout, webbrowser)
+    test_page = f"{origin}/ai-inference" if kind == "rknn" else f"{origin}/extension/acousticslab/workspaces"
+    _print({"ok": bool(result.get("ok")), "deploy": summary, "result": result,
+            "device_test_page": test_page if result.get("ok") else None,
+            "next": "The device tab shows the model's live results; ask the user to test the targets there."
+                    if result.get("ok") else None})
+    if not result.get("ok"):
+        raise SystemExit(1)
+
+
+def _serve_deploy_page(plan: Dict[str, Any], raw: bytes, lang: Optional[str], timeout: int, browser) -> Dict[str, Any]:
+    """Local page that opens the device tab on a user click and hands the model over postMessage."""
+    assets = Path(__file__).resolve().parent.parent / "assets" / "collect"
+    lang = lang if lang in HTML_LANG else "en"
+    done = Event()
+    outcome: Dict[str, Any] = {"ok": False, "error": "Deployment was not finished in the browser."}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def reply(self, data: bytes, mime: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            if self.headers.get("Host") != address:
+                return self.send_error(403)
+            route = urlsplit(self.path).path
+            if route in ("/", "/deploy.js", "/i18n.js", "/collect.css"):
+                asset = assets / ("deploy.html" if route == "/" else route[1:])
+                data = asset.read_bytes()
+                if route == "/":
+                    data = data.replace(b'<html lang="en">', f'<html lang="{HTML_LANG[lang]}">'.encode(), 1)
+                return self.reply(data, mimetypes.guess_type(asset.name)[0] or "text/plain")
+            if route == "/plan":
+                return self.reply(json.dumps(plan).encode(), "application/json")
+            if route == "/model":
+                return self.reply(raw, "application/octet-stream")
+            self.send_error(404)
+
+        def do_POST(self) -> None:
+            if self.headers.get("Host") != address or self.headers.get("Origin") != f"http://{address}":
+                return self.send_error(403)
+            if self.path != "/result":
+                return self.send_error(404)
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 64 * 1024:
+                return self.send_error(413)
+            try:
+                result = json.loads(self.rfile.read(length))
+            except ValueError:
+                return self.send_error(400)
+            outcome.clear()
+            outcome.update({"ok": result.get("ok") is True, "summary": result.get("summary"),
+                            "error": None if result.get("ok") is True else str(result.get("error") or "failed")})
+            if outcome["ok"]:
+                done.set()
+            else:
+                print(json.dumps({"deploy_attempt": "failed", "error": outcome["error"]}), file=sys.stderr, flush=True)
+            self.reply(b"{}", "application/json")
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        address = f"127.0.0.1:{server.server_port}"
+        Thread(target=server.serve_forever, daemon=True).start()
+        page = f"http://{address}/"
+        print(json.dumps({"deploy_page": page, "next": "Click Deploy in the page."}), file=sys.stderr, flush=True)
+        browser.open(page, new=2)
+        done.wait(max(60, timeout))
+        server.shutdown()
+    return dict(outcome)
+
+
+def cmd_deploy(args: argparse.Namespace) -> None:
+    import sscma_flash
+    import sscma_serial
+
+    device = _resolve_device(args.device)
+    if device == 40:
+        return _deploy_recamera(args)
+    if device == 53:
+        return _deploy_recamera_pro(args)
+    if device not in sscma_serial.PROFILES:
+        _die("Deployment supports Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense, ReSpeaker, "
+             "reCamera and reCamera Pro.")
+    if not args.saved_id or not args.port:
+        _die("Pass --saved-id and the confirmed --port.")
+    creds = _load_creds()
+    # Console sscma deploy.vue deployFn -> getModelFile -> getFile: library model by saved id.
+    detail, snapshot, url = _saved_model(creds, args.saved_id)
+    if not _adapted_to(detail, device, creds):
+        _die(f"This saved model is not for {DEVICE_NAMES[device]}.")
+    task = int(detail.get("task") or 0)
+    if task == 6 and device not in (32, 52):
+        _die("Sound models deploy to XIAO ESP32S3 Sense or ReSpeaker.")
+    if task != 6 and device == 52:
+        _die("ReSpeaker runs sound models only.")
+    classes = [x.get("object_name") for x in detail.get("labels") or []]
+    summary = {"saved_model_id": args.saved_id, "name": detail.get("name"), "labels": classes,
+               "target_device": DEVICE_NAMES[device], "port": args.port}
+    try:
+        plan = sscma_flash.inspect(device, args.port, task)
+    except (ValueError, OSError) as e:
+        _die(str(e))
+    summary["firmware"] = plan
+    running = plan.get("running_model") or {}
+    if running and str(running.get("model_id")) == str(snapshot.get("model_id")) and \
+            str(running.get("version")) == str(snapshot.get("version")):
+        _print({"ok": True, "already_running": True, "deploy": summary,
+                "next": "The device already runs this model and version; nothing was written."
+                        + ("" if args.no_preview else " The device test page opens in the browser.")})
+        if not args.no_preview:
+            _serve_device_preview(device, args.port, "audio" if task == 6 else "image", classes,
+                                  args.lang, args.preview_minutes)
+        return
+    if not args.confirm_flash:
+        _print({"ok": True, "confirm_required": True, "deploy": summary,
+                "firmware_update_required": bool(plan.get("firmware_update"))})
+        return
+    if plan.get("firmware_update") and not args.allow_firmware_update:
+        _die("This deployment also updates the device firmware. Show the plan and rerun with "
+             "--allow-firmware-update after the user agrees.")
     raw = _fetch_bytes(url)
     info = {
         "model_id": snapshot.get("model_id"),
@@ -1248,10 +1604,167 @@ def cmd_deploy_watcher(args: argparse.Namespace) -> None:
             print(f"flashing {step * 10}%", file=sys.stderr, flush=True)
 
     try:
-        result = watcher_flash.deploy_model(args.port, raw, info, progress)
+        result = sscma_flash.deploy_model(device, args.port, raw, info, plan, progress)
     except (ValueError, OSError) as e:
         _die(str(e))
-    _print({"ok": True, "deploy": summary, "bytes": len(raw), "device": result})
+    _print({"ok": True, "deploy": summary, "bytes": len(raw), "device": result,
+            "next": None if args.no_preview else "The device test page opens in the browser."})
+    if not args.no_preview:
+        _serve_device_preview(device, args.port, "audio" if task == 6 else "image", classes,
+                              args.lang, args.preview_minutes)
+
+
+def _serve_device_preview(device: int, port: str, task: str, labels: List[Any], lang: Optional[str],
+                          minutes: float) -> None:
+    """Local page with the deployed model's live on-device results until the time runs out or Ctrl-C."""
+    import webbrowser
+    from sscma_serial import FirmwareRequired, PreviewSession
+
+    assets = Path(__file__).resolve().parent.parent / "assets" / "collect"
+    lang = lang if lang in HTML_LANG else "en"
+    lock = Lock()
+    stop = Event()
+    state: Dict[str, Any] = {"device": DEVICE_NAMES.get(device), "task": task,
+                             "labels": [str(x) for x in labels or []], "seq": 0, "image": False, "boxes": [],
+                             "classes": [], "scores": [], "below": False, "level": 0.0, "error": "", "firmware": None}
+    frame = [b""]
+
+    def worker() -> None:
+        while not stop.is_set():
+            try:
+                with PreviewSession(device, port, task) as session:
+                    with lock:
+                        if not state["labels"]:
+                            state["labels"] = [str(x) for x in session.info.get("classes") or []]
+                    while not stop.is_set():
+                        result = session.read()
+                        with lock:
+                            if "level" in result:
+                                state["level"] = result["level"]
+                            elif "scores" in result:
+                                state.update(scores=result["scores"], below=result["below"])
+                            else:
+                                if result["image"]:
+                                    frame[0] = result["image"]
+                                state.update(image=bool(frame[0]), boxes=result["boxes"], classes=result["classes"])
+                            state["seq"] += 1
+                            state["error"] = ""
+            except FirmwareRequired as exc:
+                with lock:
+                    state.update(firmware={"reason": exc.reason, "task": exc.task}, error=str(exc))
+                print(json.dumps({"firmware_required": {"device": DEVICE_NAMES.get(device), "port": port,
+                                                        "reason": exc.reason, "task": exc.task},
+                                  "next": "Run flash-firmware, then deploy again."}), file=sys.stderr, flush=True)
+                return
+            except Exception as exc:  # Keep retrying after unplug or serial noise; the page shows a hint.
+                with lock:
+                    state["error"] = str(exc) or "Device error."
+                stop.wait(2)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def reply(self, data: bytes, mime: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except ConnectionError:
+                pass
+
+        def do_GET(self) -> None:
+            if self.headers.get("Host") != address:
+                return self.send_error(403)
+            route = urlsplit(self.path).path
+            if route in ("/", "/device.js", "/i18n.js", "/collect.css"):
+                asset = assets / ("device.html" if route == "/" else route[1:])
+                data = asset.read_bytes()
+                if route == "/":
+                    data = data.replace(b'<html lang="en">', f'<html lang="{HTML_LANG[lang]}">'.encode(), 1)
+                return self.reply(data, mimetypes.guess_type(asset.name)[0] or "text/plain")
+            if route == "/state":
+                with lock:
+                    data = json.dumps(state).encode()
+                return self.reply(data, "application/json")
+            if route == "/frame.jpg":
+                with lock:
+                    jpeg = frame[0]
+                return self.reply(jpeg, "image/jpeg") if jpeg else self.send_error(404)
+            self.send_error(404)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        address = f"127.0.0.1:{server.server_port}"
+        Thread(target=server.serve_forever, daemon=True).start()
+        thread = Thread(target=worker, daemon=True)
+        thread.start()
+        page = f"http://{address}/"
+        print(json.dumps({"device_test_page": page, "minutes": minutes,
+                          "next": "Ask the user to try the targets in front of the device and read the results."}),
+              file=sys.stderr, flush=True)
+        webbrowser.open(page, new=2)
+        try:
+            stop.wait(max(1.0, minutes * 60))
+        except KeyboardInterrupt:
+            pass
+        stop.set()
+        thread.join(5)
+        server.shutdown()
+
+
+def cmd_device_preview(args: argparse.Namespace) -> None:
+    import sscma_serial
+
+    device = _resolve_device(args.device)
+    if device not in sscma_serial.PROFILES:
+        _die("The device test page supports Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense and ReSpeaker.")
+    task = "audio" if device == 52 else args.task
+    _serve_device_preview(device, args.port, task, [], args.lang, args.minutes)
+
+
+def cmd_flash_firmware(args: argparse.Namespace) -> None:
+    import sscma_flash
+    import sscma_serial
+
+    device = _resolve_device(args.device)
+    if device not in sscma_serial.PROFILES:
+        _die("Firmware flashing supports Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense and ReSpeaker.")
+    task = "audio" if device == 52 else args.task
+    code = 6 if task == "audio" else 2
+    plan = sscma_flash.inspect(device, args.port, code, for_deploy=False)
+    summary = {"target_device": DEVICE_NAMES[device], "port": args.port, "task": task,
+               "firmware": plan.get("firmware"), "sensecraft_firmware": plan.get("sensecraft_firmware"),
+               "firmware_update": plan.get("firmware_update")}
+    if not plan.get("firmware_update"):
+        _print({"ok": True, "up_to_date": True, "flash": summary,
+                "next": "The device already runs current SenseCraft firmware; nothing was written."})
+        return
+    if not args.confirm_flash:
+        _print({"ok": True, "confirm_required": True, "flash": summary,
+                "next": "Show this plan; rerun with --confirm-flash after the user agrees."})
+        return
+    last = [-1]
+
+    def progress(block: int, total: int) -> None:
+        step = block * 10 // max(1, total)
+        if step != last[0]:
+            last[0] = step
+            print(f"flashing {step * 10}%", file=sys.stderr, flush=True)
+
+    result = sscma_flash.flash_firmware(device, args.port, plan, code, progress)
+    if args.dataset_dir:
+        # Resumes a paused collect-serve live loop on this port.
+        root = Path(args.dataset_dir).resolve()
+        current = dataset.read_plan(root)
+        if current:
+            dataset.write_json(root / dataset.PLAN, {**current, "port": args.port, "firmware_flashed": time.time()})
+    _print({"ok": True, "flash": summary, "device": result,
+            "next": "Firmware is ready. Continue the collection or deployment."})
 
 
 def cmd_collect_select(args: argparse.Namespace) -> None:
@@ -1269,23 +1782,53 @@ def cmd_collect_record(args: argparse.Namespace) -> None:
     _print({"ok": True, "recording": args.on, "group": args.group})
 
 
-def cmd_capture_watcher(args: argparse.Namespace) -> None:
-    from watcher_capture import capture_watcher
+def _device_audio_chunks(device: int, port: str, stop: Event):
+    """Yield 44.1 kHz float chunks from a confirmed device microphone."""
+    import audio_data
+    from sscma_serial import AudioSession
 
+    with AudioSession(device, port) as session:
+        while not stop.is_set():
+            samples, rate = session.read()
+            yield audio_data.resample(samples, rate)
+
+
+def cmd_capture_device(args: argparse.Namespace) -> None:
     root = Path(args.dataset_dir).resolve()
     plan = dataset.read_plan(root)
     if not plan or plan.get("source") != "device" or args.group not in plan["groups"]:
         _die("Start a device collection with this group before sampling.")
+    device = plan.get("device")
     dataset.select_group(root, args.group)
     plan = {**plan, "port": args.port}
     dataset.write_json(root / dataset.PLAN, plan)
     saved = skipped = 0
-    for jpeg in capture_watcher(args.port, args.count, args.interval):
-        try:
-            dataset.save_photo(root, plan["groups"], args.group, jpeg)
-            saved += 1
-        except dataset.DuplicateImage:
-            skipped += 1
+    if plan["task"] == "audio":
+        import audio_data
+
+        # Consecutive 44032-sample segments, as audioUtils.splitAudioIntoSegments.
+        buffer: List[float] = []
+        stop = Event()
+        deadline = time.monotonic() + 30 + 3 * args.count
+        for chunk in _device_audio_chunks(device, args.port, stop):
+            buffer.extend(chunk)
+            while len(buffer) >= audio_data.SEGMENT and saved < args.count:
+                audio_data.save_sample(root, plan["groups"], args.group,
+                                       audio_data.to_wav(buffer[:audio_data.SEGMENT]))
+                del buffer[:audio_data.SEGMENT]
+                saved += 1
+            if saved >= args.count or time.monotonic() > deadline:
+                stop.set()
+                break
+    else:
+        from sscma_serial import capture
+
+        for jpeg in capture(device, args.port, args.count, args.interval):
+            try:
+                dataset.save_photo(root, plan["groups"], args.group, jpeg)
+                saved += 1
+            except dataset.DuplicateImage:
+                skipped += 1
     _print({"ok": bool(saved), "group": args.group, "saved": saved, "duplicates": skipped, "port": args.port})
     if not saved:
         raise SystemExit(1)
@@ -1297,23 +1840,43 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
     root = Path(args.dataset_dir or tempfile.mkdtemp(prefix="sensecraft-")).resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     previous = dataset.read_plan(root) or {}
+    import audio_data
+    import sscma_serial
+
     task = args.task or previous.get("task", "classification")
     source = args.source or previous.get("source", "computer")
     device = _resolve_device(args.device) if args.device else previous.get("device")
-    goal = args.goal if args.goal is not None else previous.get("goal", 10 if task == "detection" else 20)
+    sound = task == "audio"
+    default_goal = 10 if task == "detection" else 20
+    goal = args.goal if args.goal is not None else previous.get("goal", default_goal)
     if type(goal) is not int or goal < 1:
         _die("goal must be positive")
-    groups = dataset.validate_groups(root, args.group or previous.get("groups", ["Photos"]))
+    requested = args.group or previous.get("groups", ["Photos"])
+    if sound:
+        # audioUtils.validateTrainingData: Background Noise first, 8-30 samples per sound.
+        if device not in AUDIO_DEVICES:
+            _die("Sound classification targets XIAO ESP32S3 Sense, ReSpeaker or reCamera Pro; pass --device.")
+        if source == "device" and device not in sscma_serial.AUDIO_DEVICES:
+            _die("Record reCamera Pro sounds with the computer microphone.")
+        if not audio_data.MIN_CLASS <= goal <= audio_data.MAX_SAMPLES:
+            _die(f"Sound goal must be {audio_data.MIN_CLASS}-{audio_data.MAX_SAMPLES} samples per group.")
+        requested = [audio_data.NOISE_NAME] + [g for g in requested if g != audio_data.NOISE_NAME]
+        audio_data.validate_plan_groups(requested)
+    elif source == "device" and device not in sscma_serial.CAMERA_DEVICES:
+        _die("Device photos need a Watcher, Grove Vision AI V2, A1102 or XIAO ESP32S3 Sense camera.")
+    groups = dataset.validate_groups(root, requested)
     if task == "detection" and len(groups) != 1:
         _die("Use one object group for detection.")
     lang = args.lang or previous.get("lang")
     if lang not in HTML_LANG:
         lang = "en"
     plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device, "lang": lang}
-    if args.himax_port or previous.get("port"):
-        plan["port"] = args.himax_port or previous.get("port")
+    if args.device_port or previous.get("port"):
+        plan["port"] = args.device_port or previous.get("port")
     watcher = task == "classification" and device in BROWSER_CLASSIFY_DEVICES
-    live = {"jpeg": b"", "seq": 0, "recording": False, "saved": 0, "skipped": 0, "cue": "", "error": ""}
+    live = {"jpeg": b"", "seq": 0, "recording": False, "saved": 0, "skipped": 0, "cue": "", "error": "",
+            "firmware": None, "window": [0.0] * audio_data.SEGMENT, "level": 0.0}
+    sound_cache: Dict[str, Any] = {"key": None, "trained": None}
     stop_live = Event()
     captured: Dict[str, Path] = {}
     lock = Lock()
@@ -1324,9 +1887,28 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def sound_model():
+        """The trained sound model, or None when missing or stale for the current samples."""
+        path = root / audio_data.MODEL_FILE
+        if not path.is_file():
+            return None
+        found = {g: audio_data.samples(root / g) for g in groups}
+        key = (path.stat().st_mtime_ns, tuple((p.name, p.stat().st_mtime_ns) for g in groups for p in found[g]))
+        if sound_cache["key"] != key:
+            model = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                weights = audio_data.validate_model(model, root)[3]
+            except ValueError:
+                model = weights = None
+            sound_cache.update(key=key, trained=(model, weights) if model else None)
+        return sound_cache["trained"]
+
+    def sound_url(path: Path) -> str:
+        return "/sound/" + quote(f"{path.parent.name}/{path.name}")
+
     def add_group(name: str) -> None:
-        if task == "detection":
-            raise ValueError("Detection supports a single group.")
+        if task != "classification":
+            raise ValueError("Groups are fixed for this collection.")
         dataset.validate_groups(root, groups + [name])
         (root / name).mkdir(mode=0o700, exist_ok=True)
         dataset.write_json(root / dataset.PLAN, {**plan, "groups": groups + [name]})
@@ -1372,24 +1954,90 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             except ConnectionError:
                 pass  # The tab closed or canceled a preview request.
 
+        def sound_get(self, route: str) -> None:
+            if route == "/collection":
+                with lock:
+                    current = dataset.read_plan(root) or plan
+                    if current.get("port"):
+                        plan["port"] = current["port"]
+                    items = [{"name": g, "noise": g == audio_data.NOISE_NAME, "goal": audio_data.goal_for(g, goal),
+                              "samples": [{"url": sound_url(p)} for p in audio_data.samples(root / g)]}
+                             for g in groups]
+                    selection = json.loads((root / dataset.SELECTION).read_text(encoding="utf-8"))
+                    record_path = root / dataset.RECORD
+                    record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
+                    trained = sound_model()
+                    data = {
+                        **plan, "groups": items, "selection": selection,
+                        "recording": {"on": bool(record.get("on")) and record.get("group") in groups,
+                                      "group": record.get("group") if record.get("group") in groups else None},
+                        "trained": bool(trained),
+                        "validation": trained[0].get("validation") if trained else None,
+                        "live": {key: live[key] for key in ("recording", "saved", "error", "firmware")},
+                    }
+                return self.reply(json.dumps(data).encode(), "application/json")
+            if route == "/audio-input":
+                with lock:
+                    payload = audio_data.training_input(root)
+                return self.reply(json.dumps(payload).encode(), "application/json")
+            if route.startswith("/sound/"):
+                parts = route.split("/")
+                if len(parts) == 4 and parts[2] in groups:
+                    path = root / parts[2] / parts[3]
+                    if audio_data.is_sample(path) and path.parent == root / parts[2]:
+                        return self.reply(path.read_bytes(), "audio/wav")
+                return self.send_error(404)
+            if route in ("/preview-sound/model.json", "/preview-sound/weights.bin"):
+                with lock:
+                    trained = sound_model()
+                if not trained:
+                    raise ValueError("Train the sound classifier before live recognition.")
+                model, weights = trained
+                if route.endswith("weights.bin"):
+                    return self.reply(weights, "application/octet-stream")
+                topology = dict(model["topology"])
+                topology["weightsManifest"] = [{"paths": ["./weights.bin"],
+                                                "weights": topology["weightsManifest"][0]["weights"]}]
+                return self.reply(json.dumps(topology).encode(), "application/json")
+            if route == "/device-audio":
+                import struct
+
+                with lock:
+                    if live["error"] or not live["seq"]:
+                        raise ValueError(live["error"] or "Waiting for the device microphone.")
+                    window, level = list(live["window"]), live["level"]
+                data = struct.pack(f"<{len(window)}f", *window)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Level", f"{level:.3f}")
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            return self.send_error(404)
+
         def do_GET(self) -> None:
             if self.headers.get("Host") != address:
                 return self.send_error(403)
             route = unquote(urlsplit(self.path).path)
-            if route in ("/", "/index.html", "/collect.css", "/collect.js", "/watcher.js",
-                         "/i18n.js", "/preview.html", "/preview.js"):
-                asset = assets / (route[1:] or "index.html")
+            pages = (("/", "/audio.html", "/audio.js") if sound else
+                     ("/", "/index.html", "/collect.js", "/watcher.js", "/preview.html", "/preview.js"))
+            if route in pages + ("/collect.css", "/i18n.js"):
+                asset = assets / (route[1:] or ("audio.html" if sound else "index.html"))
                 data = asset.read_bytes()
                 if asset.suffix == ".html":
                     # Pages read <html lang> before first paint to pick their text.
                     data = data.replace(b'<html lang="en">', f'<html lang="{HTML_LANG[lang]}">'.encode(), 1)
                 return self.reply(data, mimetypes.guess_type(asset.name)[0] or "text/plain")
             try:
-                if watcher and route.startswith("/runtime/"):
+                if (watcher or sound) and route.startswith("/runtime/"):
                     return self.reply(*browser_training.asset(CONFIG_DIR / "browser-v1", route[len("/runtime/"):]))
+                if sound:
+                    return self.sound_get(route)
                 if watcher and route == "/watcher-input":
                     with lock:
-                        payload = watcher_input(root)
+                        payload = browser_input(root)
                         payload["snapshot"] = browser_training.snapshot(payload)
                     return self.reply(json.dumps(payload).encode(), "application/json")
                 if watcher and route in ("/preview/model.json", "/preview/weights.bin", "/preview/metadata.json"):
@@ -1397,7 +2045,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         model = trained_model()
                         if not model:
                             raise ValueError("Train the classifier before opening preview.")
-                        payload = watcher_input(root)
+                        payload = browser_input(root)
                         weights = browser_training.validate(model, payload)
                     if route.endswith("weights.bin"):
                         return self.reply(weights, "application/octet-stream")
@@ -1438,7 +2086,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "selection": selection,
                         "trained": bool(model),
                         "validation": (model or {}).get("validation"),
-                        "live": {key: live[key] for key in ("recording", "saved", "skipped", "cue", "error")},
+                        "live": {key: live[key] for key in ("recording", "saved", "skipped", "cue", "error", "firmware")},
                         "recording": recording,
                     }
                     return self.reply(json.dumps(data).encode(), "application/json")
@@ -1467,12 +2115,23 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                 return self.send_error(403)
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 16 * 1024 * 1024:
+                # The sound model carries every sample spectrogram (about 40 KB each).
+                limit = 64 if sound and self.path == "/audio-model" else 16
+                if not 0 < length <= limit * 1024 * 1024:
                     return self.send_error(413)
                 body = self.rfile.read(length)
                 with lock:
-                    if watcher and self.path == "/watcher-model":
-                        browser_training.save(root, json.loads(body), watcher_input(root))
+                    if sound and self.path == "/audio-model":
+                        audio_data.save_model(root, json.loads(body))
+                    elif sound and self.path.startswith("/capture-sound/"):
+                        group = unquote(self.path[len("/capture-sound/"):])
+                        if group in groups and len(audio_data.samples(root / group)) >= audio_data.MAX_SAMPLES:
+                            raise ValueError(f"{group} already has {audio_data.MAX_SAMPLES} samples.")
+                        audio_data.save_sample(root, groups, group, body)
+                    elif sound and self.path.startswith(("/capture/", "/annotations", "/remove", "/group")):
+                        return self.send_error(404)
+                    elif watcher and self.path == "/watcher-model":
+                        browser_training.save(root, json.loads(body), browser_input(root))
                     elif self.path == "/record":
                         group = body.decode().strip()
                         recording = not group.startswith("off")
@@ -1520,11 +2179,48 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             except OSError:
                 self.send_error(400)
 
+    def read_record():
+        record_path = root / dataset.RECORD
+        record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
+        group = record.get("group")
+        return record_path, group, bool(record.get("on")) and group in groups
+
+    def sound_loop(port: str) -> None:
+        # connectAudioDevice.vue: rolling window for the page, consecutive segments while recording.
+        pending: List[float] = []
+        for chunk in _device_audio_chunks(device, port, stop_live):
+            if plan.get("port") != port:
+                return
+            record_path, group, recording = read_record()
+            with lock:
+                window = live["window"]
+                window.extend(chunk)
+                del window[:max(0, len(window) - audio_data.SEGMENT)]
+                live["level"] = max((abs(v) for v in chunk), default=0.0)
+                live["seq"] += 1
+                live["error"] = ""
+                live["recording"] = recording
+                if not recording:
+                    pending.clear()
+                    continue
+                pending.extend(chunk)
+                while len(pending) >= audio_data.SEGMENT:
+                    if len(audio_data.samples(root / group)) >= audio_data.goal_for(group, goal):
+                        dataset.write_json(record_path, {"on": False, "group": group})
+                        live["recording"] = False
+                        pending.clear()
+                        break
+                    audio_data.save_sample(root, groups, group, audio_data.to_wav(pending[:audio_data.SEGMENT]))
+                    del pending[:audio_data.SEGMENT]
+                    live["saved"] += 1
+
     def live_loop() -> None:
-        from watcher_capture import WatcherSession
+        from sscma_serial import CameraSession, FirmwareRequired
 
         cue = 0
         changed = time.monotonic()
+        # Leave the port alone after a firmware error until `flash-firmware --dataset-dir` stamps the plan.
+        blocked = None
         while not stop_live.is_set():
             disk = dataset.read_plan(root) or {}
             if disk.get("port"):
@@ -1533,18 +2229,24 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             if source != "device" or not isinstance(port, str) or not port:
                 stop_live.wait(0.5)
                 continue
+            if blocked == (port, disk.get("firmware_flashed")):
+                stop_live.wait(0.5)
+                continue
+            if blocked:
+                blocked = None
+                with lock:
+                    live["firmware"] = None
+                    live["error"] = ""
             try:
-                with WatcherSession(port) as session:
+                if sound:
+                    sound_loop(port)
+                    continue
+                with CameraSession(device, port) as session:
                     for _ in range(2):
                         session.frame()
                     while not stop_live.is_set() and plan.get("port") == port:
                         jpeg = session.frame()
-                        record = {}
-                        record_path = root / dataset.RECORD
-                        if record_path.is_file():
-                            record = json.loads(record_path.read_text(encoding="utf-8"))
-                        group = record.get("group")
-                        recording = bool(record.get("on")) and group in groups
+                        record_path, group, recording = read_record()
                         with lock:
                             live["jpeg"] = jpeg
                             live["seq"] += 1
@@ -1567,6 +2269,16 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                             # Keys are translated by the page (assets/collect/i18n.js).
                             live["cue"] = f"cue{cue}" if live["recording"] else "watchThenShoot"
                         time.sleep(0.35)
+            except FirmwareRequired as exc:
+                blocked = (port, disk.get("firmware_flashed"))
+                with lock:
+                    live["firmware"] = {"reason": exc.reason, "task": exc.task}
+                    live["error"] = str(exc)
+                    live["recording"] = False
+                print(json.dumps({"firmware_required": {"device": DEVICE_NAMES.get(device), "port": port,
+                                                        "reason": exc.reason, "task": exc.task},
+                                  "next": "Run flash-firmware with --dataset-dir for this collection."}),
+                      file=sys.stderr, flush=True)
             except Exception as exc:
                 with lock:
                     live["error"] = str(exc)
@@ -1616,8 +2328,8 @@ def build_parser() -> argparse.ArgumentParser:
     lo.set_defaults(func=cmd_auth_logout)
 
     rec = sub.add_parser("records")
-    rec.add_argument("--framework", default="1,3,5,11")
-    rec.add_argument("--device", default="36,41,37,32,40,53")
+    rec.add_argument("--framework", default="1,3,5,7,11")
+    rec.add_argument("--device", default="36,41,37,32,40,52,53")
     rec.add_argument("--page", type=int, default=1)
     rec.add_argument("--size", type=int, default=10)
     rec.set_defaults(func=cmd_records)
@@ -1692,15 +2404,16 @@ def build_parser() -> argparse.ArgumentParser:
     cr.add_argument("--timeout", type=int, default=1800)
     cr.add_argument("--interval", type=float, default=5.0)
 
-    convert = sub.add_parser("convert-watcher", help="Validate or upload a browser-trained Watcher classifier")
+    convert = sub.add_parser("convert-browser",
+                             help="Validate or upload a browser-trained image or sound classifier for conversion")
     convert.add_argument("--dir", required=True)
     mode = convert.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check-only", action="store_true")
-    mode.add_argument("--confirm-upload", action="store_true", help="Send model and labeled images to SenseCraft")
+    mode.add_argument("--confirm-upload", action="store_true", help="Send the model and labeled samples to SenseCraft")
     convert.add_argument("--wait", action="store_true")
     convert.add_argument("--timeout", type=int, default=1800)
     convert.add_argument("--interval", type=float, default=5.0)
-    convert.set_defaults(func=cmd_convert_watcher)
+    convert.set_defaults(func=cmd_convert_browser)
 
     metrics = sub.add_parser("metrics", help="Get reCamera classification validation metrics")
     metrics.add_argument("--model-id", required=True)
@@ -1733,22 +2446,55 @@ def build_parser() -> argparse.ArgumentParser:
     save.add_argument("--confirm-save", action="store_true", help="Without it, only print the details")
     save.set_defaults(func=cmd_save)
 
-    deploy = sub.add_parser("deploy-watcher", help="Download a saved model and flash it to a confirmed Watcher")
-    deploy.add_argument("--saved-id", required=True, help="saved_model_id returned by save")
-    deploy.add_argument("--port", required=True, help="Confirmed Watcher Himax serial port")
-    deploy.add_argument("--confirm-flash", action="store_true", help="Without it, only print the plan")
-    deploy.set_defaults(func=cmd_deploy_watcher)
+    deploy = sub.add_parser("deploy", help="Deploy a model to a device; without a confirm flag only print the plan")
+    deploy.add_argument("--device", required=True)
+    deploy.add_argument("--saved-id", help="saved_model_id returned by save")
+    deploy.add_argument("--model-id", help="reCamera only: finished training job id")
+    deploy.add_argument("--name", help="reCamera only: model name shown in the workspace")
+    deploy.add_argument("--port", help="Confirmed serial port (Watcher, Grove, A1102, XIAO, ReSpeaker)")
+    deploy.add_argument("--ip", help=f"reCamera (default {RECAMERA_USB_IP}) or reCamera Pro address")
+    deploy.add_argument("--confirm-flash", action="store_true", help="Serial devices: flash after the user agrees")
+    deploy.add_argument("--allow-firmware-update", action="store_true",
+                        help="Serial devices: also write the firmware update shown in the plan")
+    deploy.add_argument("--confirm-open", action="store_true", help="reCamera: open the device workspace")
+    deploy.add_argument("--confirm-deploy", action="store_true", help="reCamera Pro: open the local deploy page")
+    deploy.add_argument("--lang", choices=tuple(HTML_LANG), help="Deploy and device test page language")
+    deploy.add_argument("--timeout", type=int, default=900, help="reCamera Pro: seconds to wait for the page")
+    deploy.add_argument("--no-preview", action="store_true",
+                        help="Serial devices: do not open the device test page after deploying")
+    deploy.add_argument("--preview-minutes", type=float, default=20,
+                        help="Serial devices: how long the device test page runs")
+    deploy.set_defaults(func=cmd_deploy)
 
-    serve = sub.add_parser("collect-serve", help="Preview and collect images in a local dataset")
+    flash = sub.add_parser("flash-firmware",
+                           help="Write the SenseCraft firmware for a serial device; without --confirm-flash only plan")
+    flash.add_argument("--device", required=True)
+    flash.add_argument("--port", required=True, help="Confirmed serial port")
+    flash.add_argument("--task", choices=("image", "audio"), default="image",
+                       help="XIAO ESP32S3 Sense firmware type; ReSpeaker is always audio")
+    flash.add_argument("--confirm-flash", action="store_true", help="Write after the user agrees")
+    flash.add_argument("--dataset-dir", help="Collection to resume on this port after flashing")
+    flash.set_defaults(func=cmd_flash_firmware)
+
+    test = sub.add_parser("device-preview", help="Open the live on-device results page for a deployed model")
+    test.add_argument("--device", required=True)
+    test.add_argument("--port", required=True, help="Confirmed serial port")
+    test.add_argument("--task", choices=("image", "audio"), default="image",
+                      help="Model type on XIAO ESP32S3 Sense; ReSpeaker is always audio")
+    test.add_argument("--minutes", type=float, default=20)
+    test.add_argument("--lang", choices=tuple(HTML_LANG), help="Page language; match the user's language")
+    test.set_defaults(func=cmd_device_preview)
+
+    serve = sub.add_parser("collect-serve", help="Preview and collect images or sounds in a local dataset")
     serve.add_argument("--host", choices=("127.0.0.1", "localhost"), default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--dataset-dir", help="Private dataset root; defaults to a new temporary directory")
     serve.add_argument("--group", action="append", help="Planned group folder; repeat for each group")
-    serve.add_argument("--goal", type=int, help="Planned photos per group")
+    serve.add_argument("--goal", type=int, help="Planned photos or sound samples per group")
     serve.add_argument("--source", choices=("computer", "device", "files"))
-    serve.add_argument("--task", choices=("classification", "detection"))
-    serve.add_argument("--device", help="Deployment target, independent of camera source")
-    serve.add_argument("--himax-port", help="Confirmed Watcher Himax serial port for the live picture")
+    serve.add_argument("--task", choices=("classification", "detection", "audio"))
+    serve.add_argument("--device", help="Deployment target, independent of the camera or microphone source")
+    serve.add_argument("--device-port", help="Confirmed device serial port for the live picture or sound")
     serve.add_argument("--lang", choices=tuple(HTML_LANG), help="Page language; match the user's language")
     serve.set_defaults(func=cmd_collect_serve)
 
@@ -1762,12 +2508,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     select = sub.add_parser("collect-select", help="Focus the next group in the collection page")
     select.set_defaults(func=cmd_collect_select)
-    capture = sub.add_parser("capture-watcher", help="Capture a batch from a confirmed Watcher Himax port")
+    capture = sub.add_parser("capture-device", help="Capture photos or 1-second sounds from a confirmed device port")
     capture.add_argument("--port", required=True)
     capture.add_argument("--confirm-device", action="store_true", required=True)
     capture.add_argument("--count", type=int, default=1)
     capture.add_argument("--interval", type=float, default=1.0)
-    capture.set_defaults(func=cmd_capture_watcher)
+    capture.set_defaults(func=cmd_capture_device)
     for command in (select, capture):
         command.add_argument("--dataset-dir", required=True)
         command.add_argument("--group", required=True)
@@ -1780,7 +2526,15 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     try:
         args.func(args)
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
+        reason = getattr(exc, "reason", None)
+        if reason in ("missing", "type"):  # sscma_serial.FirmwareRequired
+            _print({"ok": False, "error": str(exc), "firmware_required": {
+                "device": DEVICE_NAMES.get(exc.device), "reason": reason, "task": exc.task},
+                "next": f"Run flash-firmware --device {exc.device} --task {exc.task} with the confirmed port."})
+            raise SystemExit(1)
+        _die(str(exc))
+    except OSError as exc:
         _die(str(exc))
 
 

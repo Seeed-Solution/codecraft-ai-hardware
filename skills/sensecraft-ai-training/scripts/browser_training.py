@@ -17,6 +17,16 @@ SCRIPTS = {
 }
 BASE = "https://storage.googleapis.com/tfjs-models/tfjs/mobilenet_v1_0.25_224/"
 MODEL_FILE = ".sensecraft-tfjs.json"
+# Console audioClassification.vue: speech-commands 0.5.4 BROWSER_FFT 18-word base model.
+SOUND_SCRIPT = ("speech-commands.min.js", "@tensorflow-models/speech-commands@0.5.4",
+                "03e3b553ae4a326f85447677283e9cf86e20ca31a1296cfefb4a075f19366a7d")
+SOUND_BASE = "https://storage.googleapis.com/tfjs-models/tfjs/speech-commands/v0.5/browser_fft/18w/"
+SOUND_FILES = {
+    "sound/model.json": ("application/json", "be053f904fe26d1fab2be824d943e936d9f04c9ea3d238d3c58fa2a6225b1ef7"),
+    "sound/metadata.json": ("application/json", "06f92997a0f6b3e5f11d70251222350f1e0f6717280f7edd151d4001482665ac"),
+    "sound/group1-shard1of2": ("application/octet-stream", "79b7ef9d7577b333ee39b0d6e8dfebdb03be559a645bc389307ef84da414a30b"),
+    "sound/group1-shard2of2": ("application/octet-stream", "129b9a7d501f81e62710d494efcba67ed98b3f3032dd28d7fe20cbc8cd5bee1f"),
+}
 
 
 def asset(cache, name):
@@ -25,6 +35,13 @@ def asset(cache, name):
         package, digest = SCRIPTS[name]
         url = f"https://cdn.jsdelivr.net/npm/{package}/dist/{name}"
         mime = "application/javascript"
+    elif name == SOUND_SCRIPT[0]:
+        url = f"https://cdn.jsdelivr.net/npm/{SOUND_SCRIPT[1]}/dist/{name}"
+        mime, digest = "application/javascript", SOUND_SCRIPT[2]
+    elif name in SOUND_FILES:
+        url = SOUND_BASE + name.split("/", 1)[1]
+        mime, digest = SOUND_FILES[name]
+        name = name.replace("/", "-")
     elif name == "model.json":
         url, mime = BASE + name, "application/json"
         digest = "d14c680e069d74143e3771c291cf3fd153ee88b6ea9ee44bfaf84e2008ded44e"

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="deployTitle">Deploy · SenseCraft</title>
+  <link rel="stylesheet" href="collect.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="deploy.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap row">
+    <div class="brand row">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M18 9v13m-5-5 5 5 5-5M11 26h14" stroke="white" stroke-width="2.4" fill="none"/></svg>
+      SenseCraft
+    </div>
+    <span class="local row"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="localOnly">Local only</span></span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="row heading">
+    <h1 data-i18n="deployHeading">Deploy to reCamera Pro</h1>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <section class="panel plan">
+    <h2 id="model"></h2>
+    <p id="details"></p>
+    <p data-i18n="deployHint">Click the button. A reCamera Pro tab opens; sign in there if asked and keep both tabs open until it finishes.</p>
+    <div class="row controls">
+      <button id="deploy" class="primary" data-i18n="deployButton" disabled>Deploy</button>
+      <span id="status" role="status"></span>
+    </div>
+    <a id="testLink" class="primary" target="_blank" rel="noopener" data-i18n="openDeviceTest" hidden>Open the device test page</a>
+  </section>
+</main>
+</body>
+</html>

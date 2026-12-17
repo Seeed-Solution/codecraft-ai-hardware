@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="soundTitle">Sound studio · SenseCraft</title>
+  <link rel="stylesheet" href="collect.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="audio.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap row">
+    <div class="brand row">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M10 18h3l2-6 4 12 3-9 2 3h2" stroke="white" stroke-width="2.4" fill="none"/></svg>
+      SenseCraft
+    </div>
+    <span class="local row"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="localOnly">Local only</span></span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="row heading">
+    <h1 data-i18n="soundStudio">Sound studio</h1>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <div class="workspace">
+    <section class="panel camera" aria-label="Sound source">
+      <div class="finder">
+        <canvas id="scope" aria-hidden="true"></canvas>
+        <div class="overlay row"><span id="source" data-i18n="connecting">Connecting…</span><span id="rate"></span></div>
+        <p id="cue" hidden></p>
+      </div>
+      <div id="live" hidden>
+        <strong id="top"></strong>
+        <div id="scores"></div>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+    <section class="panel plan">
+      <div class="row"><h2 data-i18n="soundList">Sound list</h2></div>
+      <p id="hint" data-i18n="hintSound">Follow the prompt in chat; the highlighted group is recording.</p>
+      <div id="groups"></div>
+      <div class="total row"><span data-i18n="totalSamples">Total samples</span><strong id="total">0</strong></div>
+      <p id="training" role="status" data-i18n="trainingAuto">Training starts automatically when every group reaches the goal.</p>
+    </section>
+  </div>
+  <section class="gallery">
+    <div class="row"><h2 id="groupName" data-i18n="samples">Samples</h2><span id="count"></span></div>
+    <div id="photos"></div>
+    <p id="empty" data-i18n="emptySound" hidden>No samples yet. Each second of recording becomes one sample.</p>
+  </section>
+</main>
+</body>
+</html>

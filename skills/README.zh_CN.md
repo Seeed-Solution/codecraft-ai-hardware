@@ -8,7 +8,7 @@ Skills 负责硬件开发工作流和独立云端客户端。设备事实与原�
 | --- | --- | --- |
 | 开发工作流 | `codecraft-development-*` | 硬件应用的发现、开发、环境配置、构建、调试与验证 |
 | 云端能力 | `codecraft-capabilities-*` | ASR、TTS、文本生成、图像生成、MQTT 连接参数规划，以及 OTA |
-| SenseCraft AI 训练 | `sensecraft-ai-training` | 经 SenseCraft train-api 做在线分类/检测训练（不是 DeviceKey `/deviceapi`） |
+| SenseCraft AI 训练 | `sensecraft-ai-training` | 经 SenseCraft train-api 做在线图像/声音分类与检测训练、保存和设备部署（不是 DeviceKey `/deviceapi`） |
 
 每个 Skill 都是 skills/ 的直接子目录，拥有自己的 SKILL.md；复制一个完整目录即可安装。仓库工具统一位于 [tools/](../tools/AGENTS.md)，与可安装的 Skill 分开。
 
@@ -45,7 +45,7 @@ Skills 负责硬件开发工作流和独立云端客户端。设备事实与原�
 
 ## SenseCraft AI 训练
 
-用户要采集训练数据或在 SenseCraft AI（`sensecraft.seeed.cc/ai/training`）上训练分类/目标检测模型时，使用 [sensecraft-ai-training](sensecraft-ai-training/SKILL.md)，并遵循 [user-flow.md](sensecraft-ai-training/references/user-flow.md)。鉴权为浏览器 Device Flow（与 sensecraft-cli 同一 `client_id`），Skill 保留用户 JWT 调用 `sensecraft-train-api`。不要把训练任务路由到 sensecraft-cli 的 Access Key 命令或 CodeCraft DeviceKey API。复制完整目录即可安装。
+用户要采集训练数据、在 SenseCraft AI（`sensecraft.seeed.cc/ai/training`）上训练图像/声音分类或目标检测模型，或把模型部署到设备时，使用 [sensecraft-ai-training](sensecraft-ai-training/SKILL.md)，并遵循 [user-flow.md](sensecraft-ai-training/references/user-flow.md)。鉴权为浏览器 Device Flow（与 sensecraft-cli 同一 `client_id`），Skill 保留用户 JWT 调用 `sensecraft-train-api`。不要把训练任务路由到 sensecraft-cli 的 Access Key 命令或 CodeCraft DeviceKey API。复制完整目录即可安装。
 
 ## 外部 SenseCraft CLI
 

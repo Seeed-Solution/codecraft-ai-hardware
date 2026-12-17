@@ -1,6 +1,6 @@
 "use strict";
 
-const BROWSER_CLASSIFY_DEVICES = new Set([32, 36, 37, 41]);
+const BROWSER_CLASSIFY_DEVICES = new Set([32, 36, 37, 41, 53]);
 const $ = id => document.getElementById(id);
 const video = $("video");
 const review = $("review");
@@ -62,7 +62,8 @@ function render() {
     $("cue").hidden = false;
     // The server sends cue keys; its device errors are technical, so show a translated hint.
     const cue = collection.live?.cue;
-    $("cue").textContent = collection.live?.error ? t("deviceError") : cue ? t(cue) : t("waitDevicePicture");
+    $("cue").textContent = collection.live?.firmware ? t("firmwareRequired")
+      : collection.live?.error ? t("deviceError") : cue ? t(cue) : t("waitDevicePicture");
   }
   if (!live && latest && $("latest").getAttribute("src") !== latest.url) {
     $("latest").src = latest.url;
