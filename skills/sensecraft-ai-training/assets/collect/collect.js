@@ -6,7 +6,7 @@ const review = $("review");
 const large = $("large");
 const boxes = $("boxes");
 let collection, current, preview, selectionRevision, busy = false, revision = 0;
-let edits = [], drawing, saving = false;
+let edits = [], drawing, saving = false, autoTrainStarted = false;
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -43,9 +43,19 @@ function render() {
   $("hint").textContent = task === "detection"
     ? "Open each photo and draw a box around every target."
     : "Collect the highlighted group or select one to review.";
-  $("watcher").hidden = task !== "classification" || collection.device !== 37;
-  $("train").disabled = busy || groups.length < 2 || groups.some(group => group.photos.length < 2);
+  const watcherTrain = task === "classification" && collection.device === 37;
+  $("watcher").hidden = !watcherTrain;
+  $("train").disabled = busy || !watcherTrain || groups.length < 2 ||
+    groups.some(group => group.photos.length < 2);
+  $("train").textContent = collection.trained ? "Retrain Watcher in browser" : "Train Watcher in browser";
   $("export").disabled = busy || !total;
+  if (watcherTrain && collection.trained && $("training").textContent.indexOf("Saved locally") < 0) {
+    const acc = collection.validation?.accuracy;
+    $("training").textContent = acc == null
+      ? "Local model ready · Open preview"
+      : `Local model ready · Validation ${(acc * 100).toFixed(1)}% · Open preview`;
+  }
+  maybeAutoTrain();
   $("source").textContent = { computer: "Computer camera", device: "Device photos", files: "Local photos" }[source];
   $("source").classList.toggle("live", live);
   $("standby").hidden = live || Boolean(latest);
@@ -192,17 +202,30 @@ $("start").onclick = () => run(async () => {
 });
 $("stop").onclick = stopCamera;
 window.addEventListener("pagehide", stopCamera);
-$("train").onclick = () => run(async () => {
+async function runWatcherTrain() {
   stopCamera();
   const output = $("training");
   try {
     const validation = await trainWatcher(message => { output.textContent = message; });
-    output.textContent = `Saved locally · Validation accuracy ${(validation.accuracy * 100).toFixed(1)}% · No upload`;
+    output.textContent = `Saved locally · Validation accuracy ${(validation.accuracy * 100).toFixed(1)}% · Opening preview`;
+    // After local training the user needs the live effect view; open it once.
+    location.assign("/preview.html");
   } catch (err) {
     output.textContent = "Training did not complete.";
     throw err;
   }
-});
+}
+
+function maybeAutoTrain() {
+  if (autoTrainStarted || busy || collection?.device !== 37 || collection?.task !== "classification") return;
+  if (collection.trained) return;
+  const { groups, goal } = collection;
+  if (groups.length < 2 || groups.some(group => group.photos.length < goal)) return;
+  autoTrainStarted = true;
+  run(runWatcherTrain);
+}
+
+$("train").onclick = () => run(runWatcherTrain);
 
 // Camera and file input share the same JPEG format and local group folders.
 async function save(batch, frame, width, height) {

@@ -94,13 +94,18 @@ Class order in `classes` is the label index order. The local collection
 manifest preserves the shot list order. Do not sort names after packing.
 
 - Watcher (`37`, `framework_type=1`): the local page trains with TFJS and
-  Teachable Machine. `convert-watcher --check-only` verifies the image and
-  label snapshot without login. After explicit upload approval, the CLI sends
-  `model.json` and `model.weights.bin` to `upload_model/sensecraft-model-{id}`.
-  Only on success, send `file` (`sensecraft-tf-{id}.json`, including `metadata`
-  and the labeled images with data URL prefixes) to `convert_by_json` using
-  the same `{id}`. Include device and framework in form and query, and
-  `user_id` in the query. Browser validation is not device evaluation.
+  Teachable Machine, then opens `/preview.html` for live scores. `upload_model`
+  may return only `{"message":"Files successfully uploaded and saved."}` with
+  HTTP 2xx and **no `code` field** — treat that as success. After explicit
+  upload approval, send `model.json` and `model.weights.bin` to
+  `upload_model/sensecraft-model-{user_id}-{hex32}`, then `file`
+  (`sensecraft-tf-{user_id}-{hex32}.json` with `metadata` and labeled images
+  including data URL prefixes) to `convert_by_json` with the exact same
+  `{user_id}-{hex32}` (**no hyphens inside the random suffix**, matching
+  Console's `uuid(32)`, because the backend splits on `-` to parse `user_id`
+  and `model_id`). Poll `train_status` for that model id. If the service
+  rejects the id on framework 1, poll with `framework_type=1` only and ignore
+  any other `modelId`. Browser validation is not device evaluation.
 - reCamera (`40`, `framework_type=11`): cloud training requires ≥20 images
   per class. Use `data_json` with data URL prefixes. Read `series.val_acc`
   and `series.val_loss` from the epoch metrics endpoint when available.

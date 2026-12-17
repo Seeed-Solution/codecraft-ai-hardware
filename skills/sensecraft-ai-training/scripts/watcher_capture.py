@@ -12,21 +12,27 @@ _USB = (0x1A86, 0x55D2)
 _BAUD = 921600
 _TIMEOUT = 15.0
 _SAMPLE = b"AT+SAMPLE=1\r"
+# Opening the serial port resets Himax. Wait for a JSON frame or this settle.
+_READY_WAIT = 3.0
+# First frames after boot are often underexposed; match project capture practice.
+_WARMUP = 2
 
 
 class _CaptureError(ValueError):
     """Safe to display without disclosing driver or device output."""
 
 
-def _frames(link):
+def _frames(link, deadline):
     # src/device/serialFrameUtils.js: consumeXiaoSscmaTrainSerialChunk starts
     # at CR + '{' and balances braces outside strings, even across USB reads.
-    deadline = time.monotonic() + _TIMEOUT
     frame = bytearray()
     depth = 0
     after_cr = quoted = escaped = False
     while time.monotonic() < deadline:
-        for byte in link.read(4096):
+        chunk = link.read(4096)
+        if not chunk:
+            continue
+        for byte in chunk:
             if not depth:
                 start = after_cr and byte == ord("{")
                 after_cr = byte == 13
@@ -53,11 +59,26 @@ def _frames(link):
                     frame.clear()
 
 
+def _jpeg(image: str) -> bytes:
+    try:
+        jpeg = base64.b64decode(image, validate=True)
+    except ValueError:
+        raise _CaptureError("Invalid Watcher SAMPLE encoding.") from None
+    if not jpeg.startswith(b"\xff\xd8"):
+        raise _CaptureError("Missing or invalid Watcher SAMPLE JPEG.")
+    end = jpeg.find(b"\xff\xd9")
+    if end < 0:
+        raise _CaptureError("Missing or invalid Watcher SAMPLE JPEG.")
+    # Himax may pad zeros after EOI; keep only a complete JPEG.
+    return jpeg[: end + 2]
+
+
 def _read_sample(link) -> bytes:
     # watcher.js: watcherDispatchTrainSerialFrame separates ACKs from events.
     # src/views/train/components/connectDevice.vue: sampleData -> pushPictureFn
     # receives the bare Base64 JPEG in data.image, not an INVOKE preview.
-    for obj in _frames(link):
+    deadline = time.monotonic() + _TIMEOUT
+    for obj in _frames(link, deadline):
         if obj.get("name") != "SAMPLE":
             continue
         if type(obj.get("code")) is not int or obj["code"] != 0:
@@ -67,17 +88,26 @@ def _read_sample(link) -> bytes:
         data = obj.get("data")
         image = data.get("image") if isinstance(data, dict) else None
         if isinstance(image, str):
-            try:
-                jpeg = base64.b64decode(image, validate=True)
-            except ValueError:
-                raise _CaptureError("Invalid Watcher SAMPLE encoding.") from None
-            if jpeg.startswith(b"\xff\xd8") and jpeg.endswith(b"\xff\xd9"):
-                return jpeg
+            return _jpeg(image)
         raise _CaptureError("Missing or invalid Watcher SAMPLE JPEG.")
     raise _CaptureError("Watcher SAMPLE timed out. Check the Himax port and firmware.")
 
 
-def capture_watcher(port: str, count: int, interval: float) -> Iterator[bytes]:
+def _wait_ready(link, ready_wait: float = _READY_WAIT) -> None:
+    """Drain boot chatter until Himax speaks JSON or the settle window ends."""
+    deadline = time.monotonic() + max(0.0, ready_wait)
+    for _ in _frames(link, deadline):
+        return
+
+
+def capture_watcher(
+    port: str,
+    count: int,
+    interval: float,
+    *,
+    warmup: int = _WARMUP,
+    ready_wait: float = _READY_WAIT,
+) -> Iterator[bytes]:
     """Yield JPEGs after the caller has obtained permission and confirmed the port."""
     if not isinstance(port, str) or not port.strip():
         raise ValueError("Confirm the Watcher Himax serial port.")
@@ -85,6 +115,8 @@ def capture_watcher(port: str, count: int, interval: float) -> Iterator[bytes]:
         raise ValueError("Capture count must be a positive integer.")
     if type(interval) not in (int, float) or not 0 <= interval < math.inf:
         raise ValueError("Capture interval must be finite and nonnegative.")
+    if type(warmup) is not int or warmup < 0:
+        raise ValueError("Warmup must be a nonnegative integer.")
     try:
         import serial
         from serial.tools import list_ports
@@ -98,17 +130,24 @@ def capture_watcher(port: str, count: int, interval: float) -> Iterator[bytes]:
         if not any(p.device == port and (p.vid, p.pid) == _USB for p in list_ports.comports()):
             raise _CaptureError("The confirmed port does not match the Watcher USB filter.")
         with serial.Serial(port, _BAUD, timeout=0.05, write_timeout=1) as link:
-            # No console reset, model selection or preview. Keep reading during
-            # the write guard (src/device/trainAtWritePipeline.js) to avoid RX loss.
-            # connectDevice.vue:startPress schedules at 500 ms, one shot at a time.
-            next_write = time.monotonic() + 0.14
-            for _ in range(count):
+            # No RTS toggle: opening the port already resets Himax.
+            _wait_ready(link, ready_wait)
+            next_write = time.monotonic()
+            total = count + warmup
+            kept = 0
+            for index in range(total):
                 time.sleep(max(0, next_write - time.monotonic()))
                 link.reset_input_buffer()
                 if link.write(_SAMPLE) != len(_SAMPLE):
                     raise OSError("Incomplete serial write.")
                 next_write = time.monotonic() + max(0.5, interval)
-                yield _read_sample(link)
+                jpeg = _read_sample(link)
+                if index < warmup:
+                    continue
+                kept += 1
+                yield jpeg
+            if kept < count:
+                raise _CaptureError("Watcher SAMPLE returned fewer frames than requested.")
     except _CaptureError:
         raise
     except Exception:  # Serial backends also raise platform-specific errors such as termios.error.

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preview · SenseCraft</title>
+  <link rel="stylesheet" href="collect.css">
+  <script defer src="preview.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap row">
+    <div class="brand row">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M10 16v-5h5m6 0h5v5m0 4v5h-5m-6 0h-5v-5" stroke="white" stroke-width="2.4" fill="none"/>
+        <circle cx="18" cy="18" r="4" fill="#96f4d0"/></svg>
+      SenseCraft
+    </div>
+    <a class="local row" href="/">← Collection</a>
+  </div>
+</header>
+<main class="wrap preview-page">
+  <div class="row heading">
+    <h1>Live preview</h1>
+    <button id="toggle" class="primary" disabled>Start preview</button>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <p id="hint">Same layout as SenseCraft training preview: live frame plus class scores. Boxes appear for detection models after they are on the device.</p>
+  <div class="workspace preview-grid">
+    <section class="panel camera" aria-label="Live frame">
+      <div class="finder preview-finder">
+        <video id="video" autoplay playsinline muted hidden></video>
+        <img id="frame" alt="Live preview frame" hidden>
+        <canvas id="overlay" hidden></canvas>
+        <div class="overlay row"><span id="source">Idle</span><span id="top"></span></div>
+      </div>
+    </section>
+    <section class="panel plan" aria-label="Class scores">
+      <h2>Effect preview</h2>
+      <div id="scores"></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

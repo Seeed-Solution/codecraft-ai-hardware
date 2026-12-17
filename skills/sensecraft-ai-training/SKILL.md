@@ -39,10 +39,12 @@ device should report, not which algorithm or classes the user wants. A request
 to recognize a cup alone does not settle whether to report presence, distinguish
 kinds of cups, or locate each cup.
 
-- **Presence:** propose two scene labels, target present and target absent.
-  Include similar-looking objects and the same backgrounds without the target.
-- **Distinguishing types:** derive one label per requested distinction. Include
-  an other/empty scene only if the application must reject unrelated inputs.
+- **Presence:** propose target-present and target-absent (empty/other) groups.
+  The absent group is required noise data: same backgrounds plus lookalikes
+  without the target. Do not drop it unless the user explicitly refuses.
+- **Distinguishing types:** one label per requested class, **plus** an
+  empty/other noise group whenever the device must reject unrelated scenes.
+  Do not drop that noise group without an explicit user decision.
 - **Location or count:** plan object boxes, not a background class. The image
   detection command handles one object class. Do not silently merge classes.
 
@@ -50,6 +52,12 @@ Explain the proposed groups, what goes into each and how many usable images
 are needed, in everyday language. Check the target's training support before
 collecting. Get agreement on the plan, then wait for readiness to capture.
 Respect planning-only requests. Do not force a different task to fit the CLI.
+
+**Framing (especially Watcher):** the camera is wide-angle, so objects look
+much smaller than expected. Do not tell the user to place the target far away
+(e.g., 1 m or beyond) where it becomes tiny or unreadable. Inspect the actual
+captured photo and ask the user to move closer if the subject is too small,
+without fixing a rigid frame ratio.
 
 ## 3. Coach one batch at a time
 
@@ -87,9 +95,10 @@ Do not ask the user to design or create groups.
 python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL"
 ```
 
-Share the returned local URL when preview or browser training is needed.
-Never open it automatically. The computer page can use the webcam after
-permission. Select the current `LABEL` for each batch with
+Share the returned local collection URL when the user needs to see photos.
+Do not open a browser for collection or login without an explicit request.
+`--goal` is the photo count per group, not a free-text objective. Select the
+current `LABEL` with
 `python3 scripts/train_cli.py collect-select --dataset-dir "$WORKDIR/dataset" --group "$LABEL"`.
 Device mode watches files. For Watcher only, after permission and confirmation
 of the actual Himax `PORT`, start with `COUNT=1` and verify the JPEG before
@@ -113,19 +122,25 @@ Organize the files and verify labels or boxes yourself. Never count placeholder
 images or a user's acknowledgement as verified samples. For collection only,
 stop here without login or upload.
 
+When every agreed group reaches `--goal` on a Watcher classification page,
+the page **auto-starts** browser training, then opens `/preview.html` for a
+Console-style live preview (device or computer frame plus class scores). Keep
+`collect-serve` running through preview. Share the preview URL if the page is
+not already open. Do not ask the user to click Train when auto-train applies.
+
 ## 4. Train only the agreed task
 
 Use [the API reference](references/api.md) for device IDs and payloads.
 The capture camera does not change the deployment target. Watcher is `37`,
 not Grove Vision AI V2 (`36`). Choose **one** supported route:
 
-- Watcher classification (`37`, framework 1): train in the local collection
-  page using **Train Watcher in browser**. Aim for 20 varied photos per group;
-  at least two groups and two distinct photos each are needed for the split.
-  First use downloads the runtime and base weights. Training and validation
-  are local. Check the saved model with `convert-watcher --dir "$WORKDIR/dataset" --check-only`.
-  Conversion uploads **both the model and the labeled photos**. If the user
-  declines browser training or upload, stop at that boundary.
+- Watcher classification (`37`, framework 1): local collection page trains with
+  TFJS (auto when goals are met, or **Train Watcher in browser**). Aim for 20
+  varied photos per group including the noise group; at least two groups and
+  two distinct photos each are required. Then use live `/preview.html`. Check
+  with `convert-watcher --dir "$WORKDIR/dataset" --check-only`. Conversion
+  uploads **both the model and the labeled photos**. If the user declines
+  upload, stop at that boundary.
 - `detect-images` (framework 5): cloud detection for Watcher, Grove Vision AI
   V2 or A1102. Use the annotated collection or `--data-json` with at least
   10 unique images and verified object boxes.

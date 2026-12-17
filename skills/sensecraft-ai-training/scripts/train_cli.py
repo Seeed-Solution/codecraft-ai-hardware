@@ -70,6 +70,26 @@ def _print(obj: Any) -> None:
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
+def _service_ok(resp: Dict[str, Any]) -> bool:
+    """upload_model returns a success message with no code; convert uses code 0."""
+    if not isinstance(resp, dict) or resp.get("error"):
+        return False
+    code = resp.get("code")
+    if code in (0, "0"):
+        return True
+    text = str(resp.get("message") or resp.get("msg") or "").lower()
+    return code is None and ("success" in text or "uploaded" in text)
+
+
+def _model_id(data: Any) -> Optional[str]:
+    if isinstance(data, dict):
+        for key in ("model_id", "modelId", "model_uuid"):
+            value = data.get(key)
+            if value:
+                return str(value)
+    return None
+
+
 def _join(base: str, path: str) -> str:
     return base.rstrip("/") + "/" + path.lstrip("/")
 
@@ -503,31 +523,48 @@ def _wait_status(
     framework: Optional[int],
     timeout_s: int,
     interval_s: float,
+    query_by_model: bool = True,
 ) -> Dict[str, Any]:
     if not model_id or timeout_s <= 0 or interval_s <= 0:
         _die("Polling requires a model ID and a positive timeout and interval.")
+    expected = str(model_id)
     deadline = time.monotonic() + timeout_s
     last: Dict[str, Any] = {}
     while time.monotonic() < deadline:
         params: Dict[str, Any] = {"user_id": creds["user_id"]}
-        if model_id:
-            params["model_id"] = model_id
+        if query_by_model:
+            params["model_id"] = expected
         if framework is not None:
             params["framework_type"] = framework
         resp = _train_get(creds, "v1/api/train_status", params)
         if resp.get("code") not in (0, "0"):
-            _die(f"train_status failed for {model_id}: {resp.get('code')} {resp.get('msg')}")
+            # Browser convert may only be visible on the framework-wide query.
+            if query_by_model and framework == FRAMEWORK["classification-browser"]:
+                query_by_model = False
+                continue
+            _die(f"train_status failed for {expected}: {resp.get('code')} {resp.get('msg')}")
         data = resp.get("data") or {}
         if not isinstance(data, dict) or not any(data.get(k) is not None for k in ("raw_status", "status")):
-            _die(f"Missing training status for {model_id}")
-        returned_id = data.get("modelId") or data.get("model_id")
-        if returned_id and str(returned_id) != str(model_id):
-            _die(f"Unexpected training task in status response for {model_id}")
+            _die(f"Missing training status for {expected}")
+        returned_id = _model_id(data)
+        # A framework-only response is the newest job, which may belong to another run.
+        if returned_id and str(returned_id) != expected:
+            time.sleep(min(interval_s, max(0, deadline - time.monotonic())))
+            continue
+        if not returned_id and not query_by_model:
+            time.sleep(min(interval_s, max(0, deadline - time.monotonic())))
+            continue
+        data = {**data, "model_id": expected, "modelId": expected}
         last = {"code": resp.get("code"), "data": data}
-        terminal = _terminal_status(data)
-        if terminal is not None:
+        if _terminal_status(data) is not None:
             return last
         time.sleep(min(interval_s, max(0, deadline - time.monotonic())))
+    if not last:
+        last = {
+            "code": None,
+            "data": {"model_id": expected, "modelId": expected, "status": None},
+            "msg": "Timed out before this model appeared in train_status.",
+        }
     last["timeout"] = True
     return last
 
@@ -551,12 +588,12 @@ def cmd_wait(args: argparse.Namespace) -> None:
 
 
 def _finish_job(args, creds, resp, device, framework, **details):
-    if resp.get("code") not in (0, "0"):
-        _die(f"Task submission failed: {resp.get('code')} {resp.get('msg')}")
+    if not _service_ok(resp):
+        _die(f"Task submission failed: {resp.get('code')} {resp.get('msg') or resp.get('message')}")
     data = resp.get("data")
-    if not isinstance(data, dict) or not data.get("model_id"):
+    model_id = _model_id(data)
+    if not model_id:
         _die("No model ID returned. Check records before creating another job.")
-    model_id = data["model_id"]
     out: Dict[str, Any] = {
         "ok": True,
         "model_id": model_id,
@@ -573,7 +610,9 @@ def _finish_job(args, creds, resp, device, framework, **details):
             interval_s=args.interval,
         )
         out["status"] = waited
-        terminal = _terminal_status(waited.get("data") or {})
+        status_data = waited.get("data") or {}
+        out["model_id"] = _model_id(status_data) or model_id
+        terminal = _terminal_status(status_data)
         out["terminal"] = terminal
         out["ok"] = terminal == "done" and not waited.get("timeout")
         _print(out)
@@ -743,7 +782,8 @@ def cmd_classify_recamera(args: argparse.Namespace) -> None:
     creds = _load_creds()
     payload["userId"] = creds["user_id"]
     raw = json.dumps(payload).encode("utf-8")
-    file_id = f"{creds['user_id']}-{uuid.uuid4()}"
+    # Console uuid(32) has no hyphens; backend splits filename on '-'.
+    file_id = f"{creds['user_id']}-{uuid.uuid4().hex}"
     filename = f"sensecraft-tf-{file_id}.json"
     fields = [
         ("user_id", creds["user_id"]),
@@ -779,25 +819,31 @@ def cmd_convert_watcher(args: argparse.Namespace) -> None:
         _print({"ok": True, **details})
         return
 
-    # Console trainModel.vue: the model and conversion file must share one ID.
+    # Console trainModel.vue: fileId = user_id + '-' + uuid(32) without extra hyphens
+    # (backend splits filename on '-' to extract user_id and model_id).
     creds = _load_creds()
-    suffix = f"{creds['user_id']}-{uuid.uuid4()}"
+    suffix = f"{creds['user_id']}-{uuid.uuid4().hex}"
     files = [
         ("model.json", "model.json", json.dumps(model["topology"]).encode(), "application/json"),
         ("model.weights.bin", "model.weights.bin", weights, "application/octet-stream"),
     ]
     uploaded = _train_post_multipart(creds, f"v1/api/upload_model/sensecraft-model-{suffix}", [], files)
-    if uploaded.get("code") not in (0, "0"):
-        _die(f"Model upload failed: {uploaded.get('code')}. Conversion was not submitted.")
+    if not _service_ok(uploaded):
+        _die(
+            "Model upload failed: "
+            f"{uploaded.get('code')} {uploaded.get('msg') or uploaded.get('message')}. "
+            "Conversion was not submitted."
+        )
+    # Keep metadata.labels as class indices; classes carry the display names.
     payload.update(userId=creds["user_id"], metadata=model["metadata"])
     framework, device = FRAMEWORK["classification-browser"], DEVICE_TYPES["watcher"]
     fields = [("framework_type", framework), ("device_type", device)]
     resp = _train_post_multipart(
         creds, "v1/api/convert_by_json", fields,
         [("file", f"sensecraft-tf-{suffix}.json", json.dumps(payload).encode(), "application/json")],
-        query={"user_id": creds["user_id"], "appid": creds["appid"], **dict(fields)},
+        query={"user_id": creds["user_id"], "appid": creds.get("appid") or DEFAULT_APPID, **dict(fields)},
     )
-    _finish_job(args, creds, resp, device, framework, **details)
+    _finish_job(args, creds, resp, device, framework, upload=uploaded.get("message"), **details)
 
 
 def cmd_metrics(args: argparse.Namespace) -> None:
@@ -899,6 +945,8 @@ def cmd_capture_watcher(args: argparse.Namespace) -> None:
     if not plan or plan.get("source") != "device" or args.group not in plan["groups"]:
         _die("Start a device collection with this group before sampling.")
     dataset.select_group(root, args.group)
+    plan = {**plan, "port": args.port}
+    dataset.write_json(root / dataset.PLAN, plan)
     saved = skipped = 0
     for jpeg in capture_watcher(args.port, args.count, args.interval):
         try:
@@ -906,7 +954,7 @@ def cmd_capture_watcher(args: argparse.Namespace) -> None:
             saved += 1
         except dataset.DuplicateImage:
             skipped += 1
-    _print({"ok": bool(saved), "group": args.group, "saved": saved, "duplicates": skipped})
+    _print({"ok": bool(saved), "group": args.group, "saved": saved, "duplicates": skipped, "port": args.port})
     if not saved:
         raise SystemExit(1)
 
@@ -927,9 +975,17 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
     if task == "detection" and len(groups) != 1:
         _die("Use one object group for detection.")
     plan = {"task": task, "source": source, "groups": groups, "goal": goal, "device": device}
+    if previous.get("port"):
+        plan["port"] = previous["port"]
     watcher = task == "classification" and device == DEVICE_TYPES["watcher"]
     captured: Dict[str, Path] = {}
     lock = Lock()
+
+    def trained_model():
+        path = root / browser_training.MODEL_FILE
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def add_group(name: str) -> None:
         if task == "detection":
@@ -982,7 +1038,8 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             if self.headers.get("Host") != address:
                 return self.send_error(403)
             route = unquote(urlsplit(self.path).path)
-            if route in ("/", "/index.html", "/collect.css", "/collect.js", "/watcher.js"):
+            if route in ("/", "/index.html", "/collect.css", "/collect.js", "/watcher.js",
+                         "/preview.html", "/preview.js"):
                 asset = assets / (route[1:] or "index.html")
                 return self.reply(asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or "text/plain")
             try:
@@ -993,14 +1050,54 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         payload = watcher_input(root)
                         payload["snapshot"] = browser_training.snapshot(payload)
                     return self.reply(json.dumps(payload).encode(), "application/json")
+                if watcher and route in ("/preview/model.json", "/preview/weights.bin", "/preview/metadata.json"):
+                    with lock:
+                        model = trained_model()
+                        if not model:
+                            raise ValueError("Train the classifier before opening preview.")
+                        payload = watcher_input(root)
+                        weights = browser_training.validate(model, payload)
+                    if route.endswith("weights.bin"):
+                        return self.reply(weights, "application/octet-stream")
+                    if route.endswith("metadata.json"):
+                        meta = dict(model["metadata"])
+                        meta["labels"] = payload["classes"]
+                        return self.reply(json.dumps(meta).encode(), "application/json")
+                    topology = dict(model["topology"])
+                    topology["weightsManifest"] = [{
+                        "paths": ["./weights.bin"],
+                        "weights": topology["weightsManifest"][0]["weights"],
+                    }]
+                    return self.reply(json.dumps(topology).encode(), "application/json")
+                if route == "/device-frame":
+                    with lock:
+                        current = dataset.read_plan(root) or plan
+                        port = current.get("port") or plan.get("port")
+                        if current.get("port"):
+                            plan["port"] = current["port"]
+                    if source != "device" or not isinstance(port, str) or not port:
+                        raise ValueError("Confirm a Watcher Himax port before device preview.")
+                    from watcher_capture import capture_watcher
+                    jpeg = next(capture_watcher(port, 1, 0.5, warmup=0, ready_wait=1.0))
+                    return self.reply(jpeg, "image/jpeg")
                 if route == "/collection":
                     with lock:
+                        current = dataset.read_plan(root) or plan
+                        if current.get("port"):
+                            plan["port"] = current["port"]
                         items = []
                         for group in groups:
                             entries = [entry(path) for path in dataset.photos(root / group)]
                             items.append({"name": group, "photos": entries})
                         selection = json.loads((root / dataset.SELECTION).read_text(encoding="utf-8"))
-                    data = {**plan, "groups": items, "selection": selection}
+                        model = trained_model()
+                    data = {
+                        **plan,
+                        "groups": items,
+                        "selection": selection,
+                        "trained": bool(model),
+                        "validation": (model or {}).get("validation"),
+                    }
                     return self.reply(json.dumps(data).encode(), "application/json")
                 if route == "/sensecraft-dataset.zip":
                     archive = io.BytesIO()

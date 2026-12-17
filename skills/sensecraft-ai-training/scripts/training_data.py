@@ -116,7 +116,8 @@ def inspect_image(raw, seen=None):
         raise ValueError("Install Pillow before collecting or training images.") from exc
     try:
         with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG")) as im:
-            if min(im.size) < 2 or im.is_animated:
+            # Pillow JPEG objects may omit is_animated; treat missing as still.
+            if min(im.size) < 2 or getattr(im, "is_animated", False):
                 raise ValueError("Use a still image, not a placeholder.")
             if im.getexif().get(274, 1) != 1:
                 raise ValueError("Normalize image orientation before labeling or training.")

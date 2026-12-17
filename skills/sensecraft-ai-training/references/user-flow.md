@@ -27,9 +27,10 @@ flowchart TD
   M -->|Collection complete| N{Training requested?}
   N -->|No| O["Keep the dataset local"]
   N -->|Yes| P{Agreed route}
-  P -->|Watcher classification| W["Train in local preview and verify saved model against current groups and photos"]
-  W -->|Conversion requested| Q
-  W -->|Local only| O
+  P -->|Watcher classification| W["Auto-train in local page when goals are met"]
+  W --> Prev["Open live preview page with camera or Watcher frames and class scores"]
+  Prev -->|Conversion requested| Q
+  Prev -->|Local only| O
   P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
   R["Explicitly requested and confirmed text-only training"] --> Q
   Q --> S["Check auth; Device Flow only if needed"]
@@ -44,13 +45,17 @@ flowchart TD
   question with authentication, links, class setup or training commands.
 - For a cup project, after the source is known, clarify whether the user
   needs to know if a cup is present, which kind it is, or where it is.
-  Design the groups or boxes from that answer. Do not ask for label names.
+  Design the groups or boxes from that answer. Always include an empty/other
+  noise group for classification unless the user refuses. Avoid telling the
+  user to place objects far away (e.g., 1 m+) on wide-angle cameras; judge
+  visibility from the actual captured frames.
 - Guide the next physical action only. The agent handles file organization,
   progress checks and supported training steps. Do not ask the user to
   complete an entire collection or training workflow and report back.
-- Share the local `collect-serve` URL for requested preview or agreed browser
-  training. Use `collect-select` to guide each batch. Watcher sampling writes
-  directly to the agreed group. Check saved boxes for every detection image.
-  Never open a browser or hand off to Console without an explicit request.
-  Device Flow approval is for login only. Watcher conversion sends the
-  trained model and labeled photos; local training alone sends neither.
+- Share the local `collect-serve` URL for requested photo review. After Watcher
+  classification goals are met, the page auto-trains and opens `/preview.html`.
+  Use `collect-select` to guide each batch. Watcher sampling writes directly to
+  the agreed group. Check saved boxes for every detection image. Do not open a
+  browser for login or collection without an explicit request. Watcher
+  conversion sends the trained model and labeled photos; local training alone
+  sends neither.
