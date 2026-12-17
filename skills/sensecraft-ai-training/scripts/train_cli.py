@@ -828,6 +828,22 @@ def watcher_input(root):
                               learning_rate=0.001, strip_prefix=False, max_per_class=None)
 
 
+def _resize_data_url(data_url: str, size: int) -> str:
+    """Center-crop and resize a data-URL image to size x size RGB JPEG for INT8 calibration."""
+    from PIL import Image
+
+    raw = base64.b64decode(data_url.split(",", 1)[1])
+    with Image.open(io.BytesIO(raw)) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        side = min(w, h)
+        left, top = (w - side) // 2, (h - side) // 2
+        im = im.crop((left, top, left + side, top + side)).resize((size, size), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=92)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def cmd_convert_watcher(args: argparse.Namespace) -> None:
     root = Path(args.dir)
     payload = watcher_input(root)
@@ -857,12 +873,22 @@ def cmd_convert_watcher(args: argparse.Namespace) -> None:
             "Conversion was not submitted."
         )
     # Keep metadata.labels as class indices; classes carry the display names.
-    payload.update(userId=creds["user_id"], metadata=model["metadata"])
+    # Resize calibration images to model input size (224x224) matching browser training.
+    image_size = int((model.get("metadata") or {}).get("imageSize") or 224)
+    convert_payload = {
+        **payload,
+        "userId": creds["user_id"],
+        "metadata": model["metadata"],
+        "images": {
+            label: [_resize_data_url(img, image_size) for img in imgs]
+            for label, imgs in payload["images"].items()
+        },
+    }
     framework, device = FRAMEWORK["classification-browser"], DEVICE_TYPES["watcher"]
     fields = [("framework_type", framework), ("device_type", device)]
     resp = _train_post_multipart(
         creds, "v1/api/convert_by_json", fields,
-        [("file", f"sensecraft-tf-{suffix}.json", json.dumps(payload).encode(), "application/json")],
+        [("file", f"sensecraft-tf-{suffix}.json", json.dumps(convert_payload).encode(), "application/json")],
         query={"user_id": creds["user_id"], "appid": creds.get("appid") or DEFAULT_APPID, **dict(fields)},
     )
     _finish_job(args, creds, resp, device, framework, upload=uploaded.get("message"), **details)
