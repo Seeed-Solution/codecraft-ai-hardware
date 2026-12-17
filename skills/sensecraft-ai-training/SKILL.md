@@ -19,7 +19,9 @@ design, file organization and training with the agent.
 
 For a new image dataset or model, if the source is unknown, ask **only**
 whether to use the computer webcam or the device camera (name the user's
-device when known). Mention that existing photos can also be used. For a
+device when known). Mention that existing photos can also be used, and that
+the agent can synthesize simple samples or fetch web photos into the groups.
+For a
 sound model, ask the same about the computer microphone or the device
 microphone (XIAO ESP32S3 Sense or ReSpeaker; reCamera Pro uses the computer
 microphone). **End the turn.** Do not log in, start a server, access a camera
@@ -174,7 +176,33 @@ device. Without a page, `capture-device --port "$PORT" --confirm-device
 one-second sound samples from a device collection.
 
 Existing JPEG/PNG files in those folders appear automatically, and browser
-shots are saved there too, so no ZIP handoff is needed. Keep coaching
+shots are saved there too, so no ZIP handoff is needed. Two more sources
+fill the same folders (a collection plan must exist first; start
+`collect-serve` with `--source files` and stop it, or keep it running):
+
+- **Synthetic** (`collect-synth`): program-drawn shapes or the group name
+  rendered as text for images — detection images get exact boxes — and
+  simple pitched, swept, knocked or buzzing sounds plus room noise for
+  audio. Use `--count` and `--seed` (same seed reproduces the same samples).
+  Synthetic samples only supplement real captures: they teach a simple
+  silhouette or timbre, so keep real photos or recordings as the majority
+  whenever the user can provide them.
+  ```bash
+  python3 scripts/train_cli.py collect-synth --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --count 10 --seed 3
+  ```
+- **Web media** (`collect-web`): downloads up to `--count` Wikimedia
+  Commons photos or recordings matching `--query` (default: the group
+  name). Photos are orientation-normalized, converted and deduplicated
+  against the dataset. Recordings (WAV directly, other formats via ffmpeg
+  when installed) are cut into one-second 44.1 kHz samples, peak-normalized
+  and deduplicated the same way. Detection photos fetched this way have no
+  boxes: run the same `collect-annotate` drawing step for them. Rights stay
+  with the authors; use web media for the user's own training only.
+  ```bash
+  python3 scripts/train_cli.py collect-web --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --query "$QUERY" --count 20
+  ```
+
+Keep coaching
 in chat. Handle the files yourself: delete unusable frames (blurry,
 duplicated, target out of frame) together with their `.boxes.json` sidecars,
 and never count them as samples.

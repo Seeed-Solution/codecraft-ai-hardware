@@ -10,6 +10,7 @@ Console reference: `website-sensecraft-console` at `6a414c4`, `src/config/envApi
 | Auth | `https://sensecraft-auth.seeed.cc/authapi/` |
 | Train | `https://sensecraft-train-api.seeed.cc/` |
 | Console AI BFF | `https://sensecraft.seeed.cc/aiserverapi` (model library: `save`, `deploy`) |
+| Web media | `https://commons.wikimedia.org/w/api.php?action=query&generator=search` (`collect-web`) |
 | Device firmware | `https://sensecap.seeed.cc/directapi/hardware/get_new_version?sku=` (serial `deploy` and `flash-firmware` plans) |
 
 Test train host: `https://test-sensecraft-train-api.seeed.cc/`.
@@ -120,6 +121,23 @@ session (Console `src/views/sscma/index.js` and `components/audioPreview.vue`):
 
 Label names come from the saved model, or from the device INFO `classes`.
 `AT+BREAK` stops the stream when the page time ends.
+
+### Synthetic and web dataset sources
+
+`collect-synth` draws images with Pillow (random solid, gradient, noise or
+block backgrounds; shape or rendered-text subjects on `--kind`) and writes
+exact sidecar boxes for detection, or synthesizes 44.1 kHz one-second sounds
+(pitched, swept, knocked or buzzing over room noise; the Background Noise
+group gets noise only). `--seed` makes the output reproducible. Use it to
+supplement real captures only.
+
+`collect-web` searches Wikimedia Commons and stops at `--count` downloads
+or 10 result pages. Images (`filetype:bitmap`, 800 px thumbnails) are
+EXIF-normalized, converted to JPEG and deduplicated by image digest against
+the whole dataset. Sounds (`filetype:audio`) are read directly when WAV, or
+transcoded with ffmpeg when available, then cut into one-second 44.1 kHz
+segments, peak-limited if needed, and deduplicated per segment. Rights
+stay with the authors.
 
 ### Detection annotation sidecars
 

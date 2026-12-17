@@ -13,10 +13,13 @@ import math
 import mimetypes
 import os
 import re
+import struct
+import subprocess
 import sys
 import tempfile
 import time
 import uuid
+import wave
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1807,6 +1810,399 @@ def _pixel_boxes(rects, size) -> List[Dict[str, Any]]:
     return dataset.check_boxes(pixels, size)
 
 
+def _synth_image(rng: "random.Random", label: str, kind: str) -> Tuple[bytes, Optional[List[Dict[str, Any]]]]:
+    """One program-drawn image (JPEG bytes, pixel box or None).
+
+    Shapes and rendered text carry exact boxes, so detection data is labeled
+    on creation. Synthetic images only supplement real photos: they teach a
+    simple silhouette, not a real object's appearance.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    width = rng.randint(384, 640)
+    height = max(240, int(width * rng.uniform(0.6, 1.0)))
+    base = Image.new("RGB", (width, height))
+    scene = rng.choice(("solid", "gradient", "noise", "blocks"))
+    top = tuple(rng.randint(90, 230) for _ in range(3))
+    bottom = tuple(rng.randint(40, 180) for _ in range(3))
+    if scene == "solid":
+        base = Image.new("RGB", (width, height), top)
+    elif scene == "gradient":
+        for y in range(height):
+            tint = tuple(int(top[c] + (bottom[c] - top[c]) * y / max(1, height - 1)) for c in range(3))
+            ImageDraw.Draw(base).line([(0, y), (width, y)], fill=tint)
+    elif scene == "noise":
+        small = Image.effect_noise((max(8, width // 24), max(8, height // 24)), 40).convert("RGB")
+        base = small.resize((width, height), Image.BILINEAR)
+    else:
+        draw = ImageDraw.Draw(base)
+        draw.rectangle([0, 0, width, height], fill=top)
+        for _ in range(rng.randint(5, 12)):
+            x, y = rng.randint(-40, width), rng.randint(-30, height)
+            draw.rectangle([x, y, x + rng.randint(60, 240), y + rng.randint(40, 160)],
+                           fill=tuple(rng.randint(50, 230) for _ in range(3)))
+    box = None
+    if kind == "text":
+        layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        size_px = max(28, int(width * rng.uniform(0.10, 0.2)))
+        try:
+            font = ImageFont.load_default(size=size_px)
+        except TypeError:  # Pillow without a resizable bundled font
+            font = ImageFont.load_default()
+            size_px = 12
+        color = tuple(rng.randint(0, 255) for _ in range(3)) + (255,)
+        draw = ImageDraw.Draw(layer)
+        tw = draw.textlength(label, font=font)
+        while tw > width * 0.86 and size_px > 16:
+            size_px = max(16, int(size_px * width * 0.86 / tw) - 2)
+            try:
+                font = ImageFont.load_default(size=size_px)
+            except TypeError:
+                break
+            tw = draw.textlength(label, font=font)
+        draw.text(((width - tw) / 2, height * rng.uniform(0.3, 0.5)), label, font=font, fill=color)
+        layer = layer.rotate(rng.uniform(-18, 18), resample=Image.BILINEAR, expand=False)
+        alpha = layer.getchannel("A")
+        if alpha.getbbox():
+            base = Image.alpha_composite(base.convert("RGBA"), layer).convert("RGB")
+            box = alpha.getbbox()
+    else:
+        draw = ImageDraw.Draw(base)
+        cx, cy = width * rng.uniform(0.35, 0.65), height * rng.uniform(0.35, 0.62)
+        w, h = width * rng.uniform(0.25, 0.55), height * rng.uniform(0.25, 0.5)
+        fill = tuple(rng.randint(30, 240) for _ in range(3))
+        def shape(points):
+            style = rng.choice(("solid", "stripe", "checker"))
+            draw.polygon(points, fill=fill)
+            if style == "solid":
+                return
+            xs = [q[0] for q in points]; ys = [q[1] for q in points]
+            clip = Image.new("L", (width, height), 0)
+            ImageDraw.Draw(clip).polygon(points, fill=255)
+            patch = Image.new("RGB", (width, height), fill)
+            pd = ImageDraw.Draw(patch)
+            step = max(10, int(min(w, h) / 3))
+            for x in range(int(min(xs)), int(max(xs)) + 1, step * 2):
+                pd.rectangle([x, int(min(ys)), x + step, int(max(ys))],
+                             fill=tuple(max(0, c - 90) for c in fill))
+            if style == "checker":
+                for yy in range(int(min(ys)), int(max(ys)) + 1, step):
+                    for xx in range(int(min(xs)), int(max(xs)) + 1, step):
+                        if ((xx // step) + (yy // step)) % 2:
+                            pd.rectangle([xx, yy, xx + step, yy + step], fill=tuple(max(0, c - 90) for c in fill))
+            base.paste(patch, (0, 0), clip)
+
+        kind_shape = rng.choice(("rect", "ellipse", "polygon"))
+        if kind_shape == "rect":
+            points = [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2), (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)]
+            draw.rectangle([cx - w / 2 + 8, cy - h / 2 + 10, cx + w / 2 + 8, cy + h / 2 + 10], fill=(30, 30, 30))
+            shape(points)
+            box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        elif kind_shape == "ellipse":
+            draw.ellipse([cx - w / 2 + 8, cy - h / 2 + 10, cx + w / 2 + 8, cy + h / 2 + 10], fill=(30, 30, 30))
+            draw.ellipse([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], fill=fill)
+            box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        else:
+            pts = []
+            for _ in range(rng.randint(5, 8)):
+                ang = rng.uniform(0, 6.283)
+                rad = rng.uniform(0.55, 1.0)
+                pts.append((cx + w / 2 * rad * math.cos(ang), cy + h / 2 * rad * math.sin(ang)))
+            shape(pts)
+            xs = [q[0] for q in pts]; ys = [q[1] for q in pts]
+            box = (min(xs), min(ys), max(xs), max(ys))
+    out = io.BytesIO()
+    base.save(out, "JPEG", quality=88)
+    rects = None
+    if box:
+        x0, y0, x1, y1 = (int(max(0, min(width - 1, v))) for v in box)
+        if x1 > x0 and y1 > y0:
+            rects = [{"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}]
+    return out.getvalue(), rects
+
+
+def _synth_sound(rng: "random.Random", group: str, noise_group: str) -> List[float]:
+    """One 1-second 44.1 kHz sample: room noise, or a simple pitched/knock sound over it."""
+    import audio_data
+
+    n = audio_data.SEGMENT
+    def noise(amp):
+        return [rng.uniform(-amp, amp) for _ in range(n)]
+
+    if group == noise_group:
+        level = rng.uniform(0.02, 0.12)
+        out = noise(level)
+        if rng.random() < 0.3:  # mains hum
+            out = [v + 0.02 * math.sin(2 * math.pi * 50 * i / 44100) for i, v in enumerate(out)]
+        return out
+    base = noise(rng.uniform(0.01, 0.05))
+    kind = rng.choice(("tone", "chirp", "knock", "buzz"))
+    freq = rng.uniform(80, 1200)
+    amp = rng.uniform(0.25, 0.7)
+    signal = [0.0] * n
+    if kind == "knock":
+        start = int(n * rng.uniform(0.1, 0.6))
+        burst = [rng.uniform(-1, 1) * math.exp(-i / rng.uniform(300, 2500)) for i in range(n - start)]
+        signal[start:] = burst
+        peak = max((abs(v) for v in signal), default=1) or 1
+        signal = [v / peak * amp for v in signal]
+    else:
+        phase = 0.0
+        slide = rng.uniform(0.7, 1.4) if kind == "chirp" else 1.0
+        tremolo = rng.choice((8, 12, 20))
+        for i in range(n):
+            ratio = 1.0 + (slide - 1.0) * i / n
+            phase += 2 * math.pi * freq * ratio / 44100
+            if kind == "tone":
+                v = math.sin(phase) + 0.4 * math.sin(2 * phase) + 0.15 * math.sin(3 * phase)
+            elif kind == "buzz":
+                v = (1.0 if math.sin(phase) >= 0 else -1.0) * 0.8 + 0.3 * math.sin(phase)
+                v *= 0.6 + 0.4 * math.sin(2 * math.pi * tremolo * i / 44100)
+            else:
+                v = math.sin(phase)
+            signal[i] = v * amp
+        peak = max((abs(v) for v in signal), default=1) or 1
+        signal = [v / peak * amp for v in signal]
+    # soften a little at random, like a farther source
+    if rng.random() < 0.5:
+        smoothed, prev = [], 0.0
+        alpha = rng.uniform(0.3, 0.8)
+        for v in signal:
+            prev = alpha * prev + (1 - alpha) * v
+            smoothed.append(prev)
+        signal = smoothed
+    return [max(-1.0, min(1.0, a + b)) for a, b in zip(base, signal)]
+
+
+def _collection_group(args, want_task=None) -> Tuple[Path, Dict[str, Any], str, List[str]]:
+    root = Path(args.dataset_dir).resolve()
+    plan = dataset.read_plan(root)
+    if not plan:
+        _die("Start a collection with collect-serve first, so the dataset has a plan.")
+    if want_task and plan["task"] != want_task:
+        _die(want_task_message(want_task, plan["task"]))
+    if args.group not in plan["groups"]:
+        _die("Unknown group in this collection plan.")
+    (root / args.group).mkdir(parents=True, exist_ok=True)
+    return root, plan, args.group, plan["groups"]
+
+
+def want_task_message(want, got):
+    return f"This dataset is a {got} collection; this command needs a {want} one."
+
+
+def cmd_collect_synth(args: argparse.Namespace) -> None:
+    import random as random_module
+
+    root, plan, group, groups = _collection_group(args)
+    if args.count < 1:
+        _die("--count must be at least 1.")
+    rng = random_module.Random(f"{args.seed}:{group}")
+    saved = 0
+    if plan["task"] == "audio":
+        import audio_data
+
+        for _ in range(args.count):
+            audio_data.save_sample(root, groups, group, audio_data.to_wav(_synth_sound(rng, group, audio_data.NOISE_NAME)))
+            saved += 1
+        _print({"ok": True, "group": group, "saved": saved, "source": "synthetic",
+                "next": "Synthetic sounds only supplement recordings; check levels in the page."})
+        return
+    boxed = 0
+    for _ in range(args.count):
+        raw, rects = _synth_image(rng, group, args.kind)
+        path = dataset.save_photo(root, groups, group, raw)
+        saved += 1
+        if plan["task"] == "detection" and rects:
+            dataset.save_boxes(path, rects)
+            boxed += 1
+    _print({"ok": True, "group": group, "saved": saved, "boxed": boxed, "source": "synthetic",
+            "next": "Synthetic images only supplement real photos."})
+
+
+def _web_audio_segments(raw: bytes) -> List[bytes]:
+    """Downloaded audio bytes as 1-second training WAV segments (44.1 kHz mono).
+
+    Plain WAV is read directly; other formats (Ogg, MP3, FLAC) are transcoded with
+    ffmpeg when available. Partial trailing seconds are dropped.
+    """
+    import audio_data
+
+    def decode_wave(data: bytes) -> Optional[Tuple[List[float], int]]:
+        try:
+            with wave.open(io.BytesIO(data), "rb") as w:
+                channels, width, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+                pcm = w.readframes(frames)
+        except (wave.Error, EOFError):
+            return None
+        if width != 2 or channels < 1:
+            return None
+        values = struct.unpack(f"<{len(pcm) // 2}h", pcm[: len(pcm) - len(pcm) % 2])
+        mono = [sum(values[i:i + channels]) / channels / 32768.0 for i in range(0, len(values) - channels + 1, channels)]
+        return mono, rate
+
+    decoded = decode_wave(raw)
+    if decoded is None:
+        with tempfile.TemporaryDirectory(prefix="sensecraft-webaudio-") as tmp:
+            src, dst = Path(tmp, "in"), Path(tmp, "out.wav")
+            src.write_bytes(raw)
+            try:
+                done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src),
+                                       "-ac", "1", "-ar", str(audio_data.SAMPLE_RATE), "-f", "wav", str(dst)],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+            except FileNotFoundError:
+                _die("Web audio import needs ffmpeg to decode these files. Install ffmpeg and retry.")
+            if done.returncode != 0:
+                return []
+            decoded = decode_wave(dst.read_bytes())
+    if decoded is None:
+        return []
+    values, rate = decoded
+    if rate != audio_data.SAMPLE_RATE:
+        values = audio_data.resample(values, rate)
+    segments = []
+    for start in range(0, len(values) - audio_data.SEGMENT + 1, audio_data.SEGMENT):
+        seg = values[start:start + audio_data.SEGMENT]
+        peak = max((abs(v) for v in seg), default=0.0)
+        if peak > 0.99:
+            seg = [v * 0.9 / peak for v in seg]
+        segments.append(audio_data.to_wav(seg))
+    return segments
+
+
+def _collect_web_audio(root: Path, plan: Dict[str, Any], group: str, groups: List[str],
+                       args: argparse.Namespace) -> None:
+    import audio_data
+
+    query = (args.query or group).strip()
+    seen = set()
+    for existing in audio_data.samples(root / group):
+        seen.add(hashlib.sha256(existing.read_bytes()).hexdigest())
+    downloaded = skipped_invalid = skipped_duplicate = files_ok = 0
+    offset = pages = 0
+    while downloaded < args.count and pages < 10:
+        pages += 1
+        params = {"action": "query", "format": "json", "generator": "search",
+                  "gsrsearch": f"{query} filetype:audio", "gsrnamespace": "6",
+                  "gsrlimit": "20", "gsroffset": str(offset), "prop": "imageinfo",
+                  "iiprop": "url|size|mime"}
+        url = "https://commons.wikimedia.org/w/api.php?" + urlencode(params)
+        try:
+            with urlopen(Request(url, headers={"User-Agent": "SenseCraftTraining/1.0"}), timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (HTTPError, URLError, OSError, ValueError):
+            _die("Could not search Wikimedia Commons. Check the network and retry.")
+        for info in ((data.get("query") or {}).get("pages") or {}).values():
+            if downloaded >= args.count:
+                break
+            sizes = (info.get("imageinfo") or [{}])[0]
+            file_url = sizes.get("url")
+            mime = str(sizes.get("mime") or "")
+            suffix = Path(urlsplit(str(file_url)).path).suffix.lower()
+            if (not file_url or not mime.startswith("audio/")
+                    or suffix not in (".wav", ".ogg", ".oga", ".mp3", ".flac", ".opus", ".m4a")
+                    or (sizes.get("size") or 0) > 64 * 1024 * 1024):
+                skipped_invalid += 1
+                continue
+            try:
+                with urlopen(Request(file_url, headers={"User-Agent": "SenseCraftTraining/1.0"}), timeout=60) as resp:
+                    raw = resp.read()
+            except (HTTPError, URLError, OSError):
+                skipped_invalid += 1
+                continue
+            segments = _web_audio_segments(raw)
+            if not segments:
+                skipped_invalid += 1
+                continue
+            files_ok += 1
+            for segment in segments:
+                if downloaded >= args.count:
+                    break
+                digest = hashlib.sha256(segment).hexdigest()
+                if digest in seen:
+                    skipped_duplicate += 1
+                    continue
+                seen.add(digest)
+                audio_data.save_sample(root, groups, group, segment)
+                downloaded += 1
+        continuation = data.get("continue") or {}
+        if "gsroffset" not in continuation:
+            break
+        offset = int(continuation["gsroffset"])
+    _print({"ok": downloaded > 0, "group": group, "query": query, "requested": args.count,
+            "downloaded": downloaded, "files": files_ok, "skipped_invalid": skipped_invalid,
+            "skipped_duplicate": skipped_duplicate, "source": "web",
+            "next": "Recordings come from Wikimedia Commons; play samples in the page (rights stay with their authors)."})
+    if not downloaded:
+        raise SystemExit(1)
+
+
+def cmd_collect_web(args: argparse.Namespace) -> None:
+    root, plan, group, groups = _collection_group(args, want_task=None)
+    if args.count < 1:
+        _die("--count must be at least 1.")
+    if plan["task"] == "audio":
+        return _collect_web_audio(root, plan, group, groups, args)
+    query = (args.query or group).strip()
+    from PIL import Image, ImageOps
+
+    downloaded = skipped_invalid = skipped_duplicate = 0
+    offset = 0
+    pages = 0
+    while downloaded < args.count and pages < 10:
+        pages += 1
+        params = {"action": "query", "format": "json", "generator": "search",
+                  "gsrsearch": f"{query} filetype:bitmap", "gsrnamespace": "6",
+                  "gsrlimit": "50", "gsroffset": str(offset), "prop": "imageinfo",
+                  "iiprop": "url|size", "iiurlwidth": "800"}
+        url = "https://commons.wikimedia.org/w/api.php?" + urlencode(params)
+        try:
+            with urlopen(Request(url, headers={"User-Agent": "SenseCraftTraining/1.0"}), timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (HTTPError, URLError, OSError, ValueError):
+            _die("Could not search Wikimedia Commons. Check the network and retry.")
+        page_map = ((data.get("query") or {}).get("pages") or {})
+        for info in page_map.values():
+            if downloaded >= args.count:
+                break
+            sizes = (info.get("imageinfo") or [{}])[0]
+            thumb = sizes.get("thumburl")
+            if not thumb or (sizes.get("width") or 0) < 200 or (sizes.get("height") or 0) < 200:
+                skipped_invalid += 1
+                continue
+            try:
+                with urlopen(Request(thumb, headers={"User-Agent": "SenseCraftTraining/1.0"}), timeout=30) as resp:
+                    raw = resp.read()
+                with Image.open(io.BytesIO(raw)) as im:
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                    if min(im.size) < 100:
+                        raise ValueError("too small")
+                    buf = io.BytesIO()
+                    im.save(buf, "JPEG", quality=88)
+            except (HTTPError, URLError, OSError, ValueError):
+                skipped_invalid += 1
+                continue
+            try:
+                dataset.save_photo(root, groups, group, buf.getvalue())
+            except dataset.DuplicateImage:
+                skipped_duplicate += 1
+                continue
+            except ValueError:
+                skipped_invalid += 1
+                continue
+            downloaded += 1
+        continuation = data.get("continue") or {}
+        if "gsroffset" not in continuation:
+            break
+        offset = int(continuation["gsroffset"])
+    _print({"ok": downloaded > 0, "group": group, "query": query, "requested": args.count,
+            "downloaded": downloaded, "skipped_invalid": skipped_invalid,
+            "skipped_duplicate": skipped_duplicate, "source": "web",
+            "next": "Images come from Wikimedia Commons; check each one in the page (rights stay with their authors)."})
+    if not downloaded:
+        raise SystemExit(1)
+
+
 def cmd_collect_annotate(args: argparse.Namespace) -> None:
     """List detection photos (--check-only) or write boxes estimated by looking at them (--boxes).
 
@@ -2617,6 +3013,26 @@ def build_parser() -> argparse.ArgumentParser:
     annotate_mode.add_argument("--boxes", metavar="FILE",
                                help="JSON [{image, rects:[{x,y,width,height} fractions]}]; - reads stdin")
     annotate.set_defaults(func=cmd_collect_annotate)
+
+    synth = sub.add_parser(
+        "collect-synth",
+        help="Generate synthetic images (detection gets boxes) or sounds into an existing collection group")
+    synth.add_argument("--dataset-dir", required=True)
+    synth.add_argument("--group", required=True)
+    synth.add_argument("--count", type=int, default=10)
+    synth.add_argument("--kind", choices=("shape", "text"), default="shape",
+                       help="Images only: drawn shapes or the group name rendered as text")
+    synth.add_argument("--seed", type=int, default=0, help="Reproducible generation seed")
+    synth.set_defaults(func=cmd_collect_synth)
+
+    web = sub.add_parser(
+        "collect-web",
+        help="Download images or sounds from Wikimedia Commons into an existing collection group")
+    web.add_argument("--dataset-dir", required=True)
+    web.add_argument("--group", required=True)
+    web.add_argument("--query", help="Search words; defaults to the group name")
+    web.add_argument("--count", type=int, default=20)
+    web.set_defaults(func=cmd_collect_web)
 
     return p
 

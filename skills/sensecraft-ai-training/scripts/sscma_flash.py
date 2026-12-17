@@ -134,22 +134,37 @@ def _xmodem_send(link, data: bytes, progress=None) -> None:
                 raise DeviceError(f"Xmodem timed out at block {block}/{total}.")
             time.sleep(min(2.0, 0.2 + block_retries * 0.1 + (0.3 if len(data) > 1024 * 1024 else 0)))
 
+    # One EOT per window: keep reading within the window and skip stray bytes (e.g. a
+    # multi-byte reply or boot chatter) instead of resending EOT after every non-ACK byte.
     errors = timeouts = 0
+    trailing = bytearray()
     while True:
         link.write(bytes([_EOT]))
-        code = _read_byte(link, read_timeout)
-        if code == _ACK:
+        deadline = time.monotonic() + read_timeout
+        got_ack = got_nak = False
+        while time.monotonic() < deadline:
+            code = _read_byte(link, min(0.2, max(0.05, deadline - time.monotonic())))
+            if code is None:
+                continue
+            trailing = (trailing + bytes([code]))[-16:]
+            if code == _ACK:
+                got_ack = True
+                break
+            if code == _NAK:
+                got_nak = True
+                break
+        if got_ack:
             return
-        if code == _NAK:
+        if got_nak:
             errors += 1
             if errors > _MAX_ERRORS:
                 raise DeviceError("Too many Xmodem errors.")
             continue
         timeouts += 1
         if timeouts > _MAX_TIMEOUTS:
-            raise DeviceError("The device did not acknowledge end of transfer.")
-        if code is None:
-            time.sleep(0.5)
+            seen = f" Last bytes: {trailing.hex(' ')}." if trailing else ""
+            raise DeviceError(f"The device did not acknowledge end of transfer.{seen}")
+        time.sleep(0.5)
 
 
 def _reset(link) -> None:

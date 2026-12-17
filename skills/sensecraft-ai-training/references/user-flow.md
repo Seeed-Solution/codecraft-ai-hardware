@@ -15,6 +15,10 @@ flowchart TD
   E -->|Proceed| Preview["Offer local photo preview with the agreed groups and counts"]
   Preview --> F{Selected source}
   F -->|Computer| G["Verify webcam or microphone and permission for browser capture"]
+  F -->|Agent-generated| SYN["collect-synth fills the groups (detection images carry boxes)"]
+  F -->|Web media| WEB["collect-web downloads Commons photos or sounds into the groups"]
+  SYN --> M
+  WEB --> M
   F -->|Device| H["Verify device, firmware and transfer path; confirm the serial port before sampling"]
   F -->|Existing images| I["Inspect files and map them to the plan"]
   G --> J{Capture available?}
@@ -95,6 +99,11 @@ flowchart TD
   workspace page, reCamera Pro through the local deploy page. Every deploy
   ends on a test page with the device's own results, so tell the user what
   to try there.
+- Synthetic samples (`collect-synth`) and web media (`collect-web`) are
+  supplementary sources that fill the same group folders. Report them as
+  such: synthetic data teaches only a simple silhouette or timbre, and web
+  media keeps its authors' rights. Real captures stay preferred whenever
+  available. Web detection photos still need agent-drawn boxes.
 - When the device does not run the SenseCraft firmware the task needs,
   collection and deploy cannot work. Offer to install it from SenseCraft with
   `flash-firmware` (plan first, then flash after approval); never erase the
