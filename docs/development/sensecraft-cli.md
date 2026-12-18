@@ -67,10 +67,12 @@ list and optional wifi fields are written on the Hub flash block. Before that
 step, confirm `sensecraft-cli firmware --help` lists `import-release`.
 
 For an application that calls its own third-party or private service (for
-example a DeepSeek API key), the credential the user must supply stays in
+example a DeepSeek API key), every value the user must supply (the credential,
+a service address, any parameter the application cannot run without) stays in
 `precheck_fields` with `"required": true`, otherwise the Hub dialog lets the
 installer flash without it. This is separate from the optional official keys
-above.
+above. `firmware merge` lists every field that is not required and has no
+default under `warnings`; review each one.
 
 The CLI supplies development-device credentials and does not export the Device
 API origin. After an active profile exists, list the development device and run
