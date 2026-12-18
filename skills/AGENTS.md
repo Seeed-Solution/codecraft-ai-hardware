@@ -10,6 +10,8 @@ Keep each Skill directly under skills/ with its directory name matching the
 SKILL.md name and Agent invocation metadata. Development workflows use
 codecraft-development-*; cloud capabilities use codecraft-capabilities-*. These prefixes
 classify Skills without adding category directories to installation paths.
+`sensecraft-ai-training` is the SenseCraft AI train-api client (Device Flow JWT,
+not DeviceKey); keep it flat under skills/ like other installable packages.
 Creator orchestration belongs in tools/cli/, repository audits in tools/cli/,
 and package maintenance in tools/skill_packages/. None is an installable Skill or
 a client dependency.
