@@ -110,6 +110,30 @@ impl Inputs<'_> {
     }
 }
 
+// Ninja emits native separators in Windows compile_commands.json. A
+// POSIX shell lexer would consume them as escapes. Preserve the escaped
+// quotes around values such as IDF_VER. The result is still validated
+// against the producer compiler, source, include roots and flag allowlist.
+pub(crate) fn compile_tokens(command: &str, windows: bool) -> Result<Vec<String>> {
+    let normalized;
+    let command = if windows {
+        let mut chars = command.chars().peekable();
+        let mut text = String::with_capacity(command.len());
+        while let Some(ch) = chars.next() {
+            if ch == '\\' && chars.peek() != Some(&'"') {
+                text.push('/');
+            } else {
+                text.push(ch);
+            }
+        }
+        normalized = text;
+        &normalized
+    } else {
+        command
+    };
+    shlex::split(command).context("Malformed application compile command")
+}
+
 /// Extract the CMake recipe from a successful, locked full build. Only the
 /// options used by the supported C profiles are eligible for direct execution.
 pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Vec<String>> {
@@ -148,7 +172,7 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
     let tokens = if entry["arguments"].is_array() {
         strings(&entry["arguments"])?
     } else {
-        shlex::split(s(&entry["command"])?).context("Malformed application compile command")?
+        compile_tokens(s(&entry["command"])?, cfg!(windows))?
     };
     let mut tokens = tokens.into_iter().peekable();
     if tokens
@@ -185,7 +209,9 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
         if token == "-o" {
             let output = tokens.next().context("Missing compiler output")?;
             ensure!(
-                entry["output"].is_null() || entry["output"] == output,
+                entry["output"].is_null()
+                    || entry["output"] == output
+                    || (cfg!(windows) && s(&entry["output"])?.replace('\\', "/") == output),
                 "Inconsistent compiler output"
             );
             args.extend([token, "{OBJECT}".into()]);

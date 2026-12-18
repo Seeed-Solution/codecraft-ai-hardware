@@ -173,9 +173,9 @@ impl Adapter for EspIdf {
                 let mut argv = idf_prefix(cfg!(windows), env::var("IDF_PATH").ok().as_deref())?;
                 argv.extend([
                     "-C".into(),
-                    base.join("examples").join(&ex).to_string_lossy().into(),
+                    idf_directory(cfg!(windows), &base.join("examples").join(&ex))?,
                     "-B".into(),
-                    build.to_string_lossy().into_owned(),
+                    idf_directory(cfg!(windows), &build)?,
                 ]);
                 if auto_ccache {
                     argv.push("--ccache".into());
@@ -218,6 +218,25 @@ impl Adapter for EspIdf {
         Ok(checks)
     }
 }
+// Rust canonical paths can carry the verbatim drive prefix on Windows.
+// Keep the canonical form for all file and containment checks. CMake consumes
+// ordinary drive paths, so change only the spelling passed to idf.py.
+fn idf_directory(windows: bool, path: &Path) -> Result<String> {
+    if !windows {
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    let text = path.to_str().context("Non-UTF-8 ESP-IDF directory")?;
+    if let Some(drive) = text.strip_prefix(r"\\?\") {
+        if matches!(
+            drive.as_bytes(),
+            [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\', ..]
+        ) {
+            return Ok(drive.to_owned());
+        }
+    }
+    Ok(text.to_owned())
+}
+
 fn idf_prefix(windows: bool, sdk: Option<&str>) -> Result<Vec<String>> {
     if !windows {
         return Ok(vec!["idf.py".into()]);

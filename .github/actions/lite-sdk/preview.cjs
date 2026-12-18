@@ -127,7 +127,7 @@ function verify() {
     const catalog = json(join(dir, 'kit.json'))
     const digest = sha(join(dir, 'kit.json'))
     fs.mkdirSync(fresh)
-    if (windows) execFileSync('tar.exe', ['-xf', zip, '-C', fresh])
+    if (windows) execFileSync(join(env.SystemRoot, 'System32/tar.exe'), ['-xf', zip, '-C', fresh])
     else execFileSync('unzip', ['-q', zip, '-d', fresh])
     const bundled = join(fresh, windows ? 'codecraft.exe' : 'codecraft')
     assert.equal(sha(bundled), sha(cli))

@@ -1,4 +1,4 @@
-use super::idf_prefix;
+use super::{idf_directory, idf_prefix};
 use std::fs;
 
 #[test]
@@ -22,4 +22,50 @@ fn windows_requires_an_absolute_sdk_with_idf_py() {
         assert!(idf_prefix(true, sdk).is_err());
     }
     assert_eq!(idf_prefix(false, None).unwrap(), ["idf.py"]);
+}
+
+#[test]
+fn idf_passes_normal_drive_directories_to_cmake_only_on_windows() {
+    use std::path::Path;
+    let extended = Path::new(r"\\?\D:\long project\build");
+    assert_eq!(
+        idf_directory(true, extended).unwrap(),
+        r"D:\long project\build"
+    );
+    assert_eq!(
+        idf_directory(false, extended).unwrap(),
+        extended.to_str().unwrap()
+    );
+    for path in [
+        r"C:\app",
+        r"\\?\UNC\host\share",
+        r"\\server\share",
+        r"\\?\Volume{A}\app",
+        r"\\?\d:relative",
+    ] {
+        assert_eq!(idf_directory(true, Path::new(path)).unwrap(), path);
+    }
+}
+
+#[test]
+fn windows_compile_commands_keep_paths_and_escaped_definition_quotes() {
+    use super::lite::headers::compile_tokens;
+    let command = r#""D:\ESP tools\xtensa-esp32s3-elf-gcc.exe" -DIDF_VER=\"v6.0.2\" @D:\out\toolchain\cflags -o main\main.c.obj -c D:/src/main.c"#;
+    assert_eq!(
+        compile_tokens(command, true).unwrap(),
+        [
+            "D:/ESP tools/xtensa-esp32s3-elf-gcc.exe",
+            "-DIDF_VER=\"v6.0.2\"",
+            "@D:/out/toolchain/cflags",
+            "-o",
+            "main/main.c.obj",
+            "-c",
+            "D:/src/main.c"
+        ]
+    );
+    assert_eq!(
+        compile_tokens(r"gcc dir\ name/file.c", false).unwrap(),
+        ["gcc", "dir name/file.c"]
+    );
+    assert!(compile_tokens("gcc \"bad", true).is_err());
 }
