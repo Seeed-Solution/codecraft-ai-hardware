@@ -38,7 +38,11 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustc -vV
-          cargo test --locked --release -p codecraft --test lite_matrix --test lite_registry_matrix --test lite
+          args=()
+          if [[ "${{ contains(github.event.head_commit.message, '[probe]') }}" == true ]]; then
+            args+=(--no-run)
+          fi
+          cargo test --locked --release -p codecraft --test lite_matrix --test lite_registry_matrix --test lite "${args[@]}"
           cd .codecraft/cargo/release
           suffix=''
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
@@ -61,8 +65,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: ${{ fromJSON(contains(github.event.head_commit.message, '[probe]') && '[0]' || '[0,1,2,3,4,5,6,7]') }}
     env:
+      PROBE: ${{ contains(github.event.head_commit.message, '[probe]') }}
       SHARD: ${{ matrix.shard }}
     steps:
       - name: Use LF in the repository and SDK
@@ -94,6 +99,7 @@ jobs:
           node .github/actions/lite-sdk/preview.cjs capture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Pack only verified public example checkpoints
+        if: env.PROBE != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -106,6 +112,7 @@ jobs:
             tar -cf - . | gzip -1 > "../part-$SHARD.tar.gz"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: env.PROBE != 'true'
         with:
           name: pairs-${{ runner.os }}-${{ matrix.shard }}
           path: ${{ env.WORK }}/part-*.tar.*
@@ -114,6 +121,7 @@ jobs:
           if-no-files-found: error
 
   assemble:
+    if: "!contains(github.event.head_commit.message, '[probe]')"
     needs: capture
     runs-on: ${{ inputs.os }}
     timeout-minutes: 150

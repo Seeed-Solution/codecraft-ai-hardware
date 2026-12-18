@@ -39,20 +39,51 @@ function expected() {
   assert.equal(new Set(profiles).size, 33)
   return {cases, profiles}
 }
+// Diagnostics are limited to this workflow's public Sticky fixture.
+function diagnose(lab) {
+  const app = join(lab, 'producer/.codecraft')
+  const build = join(app, 'builds/reterminal-sticky/epd_hello')
+  const log = join(app, 'logs/esp-idf_reterminal-sticky_epd_hello.log')
+  if (fs.existsSync(log)) {
+    for (const line of fs.readFileSync(log, 'utf8').split(/\r?\n/).slice(-75)) {
+      if (!/token|credential|password|https?:\/\//i.test(line)) console.log('IDF>', line.slice(0, 600))
+    }
+  }
+  const file = join(build, 'compile_commands.json')
+  if (fs.existsSync(file)) {
+    const item = json(file).find(entry => /main[\\/]main\.c$/.test(entry.file))
+    if (item) console.log('Compile edge', item.command.slice(0, 320), item.command.slice(-400))
+  }
+  if (fs.existsSync(join(build, 'build.ninja'))) {
+    for (const target of ['epd_hello.elf', 'esp-idf/esp_system/ld/sections.ld']) {
+      const cmd = execFileSync('ninja', ['-t', 'commands', '-s', target], {cwd: build, encoding: 'utf8'})
+      console.log('Ninja edge', cmd.slice(0, 420), cmd.slice(-280))
+    }
+  }
+}
 function capture() {
   const {cases, profiles} = expected()
   const shard = Number(env.SHARD)
   assert(Number.isInteger(shard) && shard >= 0 && shard < 8)
-  for (let i = shard; i < cases.length; i += 8) {
+  const probe = env.PROBE === 'true'
+  for (let i = probe ? profiles.indexOf(sticky) : shard; i < cases.length; i += 8) {
     const row = cases[i]
-    test('lite_matrix', {
-      CODECRAFT_LITE_TARGET: row.target, CODECRAFT_LITE_EXAMPLE: row.example,
-      ...(row.variant ? {CODECRAFT_LITE_VARIANT: row.variant} : {})
-    })
+    const lab = join(work, 'probe')
+    try {
+      test('lite_matrix', {
+        CODECRAFT_LITE_TARGET: row.target, CODECRAFT_LITE_EXAMPLE: row.example,
+        ...(probe ? {CODECRAFT_LITE_KEEP: lab} : {}),
+        ...(row.variant ? {CODECRAFT_LITE_VARIANT: row.variant} : {})
+      })
+    } catch (error) {
+      if (probe) diagnose(lab)
+      throw error
+    }
     const checkpoint = json(join(pairs, profiles[i], 'project/.codecraft/lite-matrix.json'))
     assert.equal(checkpoint.status, 'passed')
     assert.equal(checkpoint.cli_sha256, sha(cli))
     assert.notEqual(checkpoint.original, checkpoint.edited)
+    if (probe) break
   }
 }
 function assemble() {
