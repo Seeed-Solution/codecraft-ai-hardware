@@ -46,6 +46,12 @@ esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t h,const i2s_std_config_t *
     if(h==&rx)assert(cfg->slot_cfg.slot_mask==I2S_STD_SLOT_RIGHT);
     TRY(h==&tx?TX_INIT:RX_INIT);h->initialized=true;return ESP_OK;
 }
+esp_err_t i2s_channel_reconfig_std_slot(i2s_chan_handle_t h,const i2s_std_slot_config_t *cfg)
+{
+    assert(h==&rx && h->live && h->initialized && !h->enabled);
+    assert(cfg->slot_mask==I2S_STD_SLOT_RIGHT);
+    return ESP_OK;
+}
 esp_err_t i2s_channel_enable(i2s_chan_handle_t h)
 { assert(h->live && h->initialized && !h->enabled);TRY(h==&tx?TX_ENABLE:RX_ENABLE);h->enabled=true;return ESP_OK; }
 esp_err_t i2s_channel_disable(i2s_chan_handle_t h)

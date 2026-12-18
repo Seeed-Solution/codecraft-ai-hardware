@@ -254,8 +254,8 @@ esp_err_t bsp_audio_init(void)
         .channel = BSP_AUDIO_CHANNELS,
         .sample_rate = BSP_AUDIO_SAMPLE_RATE,
     };
-    /* Preserve I2S_STD_SLOT_RIGHT on RX; channel_mask == 0 lets esp_codec_dev
-     * reconfigure the slot mask back to I2S_STD_SLOT_BOTH. */
+    /* channel == 1 makes esp_codec_dev_open() force the left slot. The
+     * reconfigure below puts RX back on the right slot the mic actually uses. */
     esp_codec_dev_sample_info_t mic_fs = {
         .bits_per_sample = BSP_AUDIO_SAMPLE_BITS,
         .channel = BSP_AUDIO_CHANNELS,
@@ -266,6 +266,18 @@ esp_err_t bsp_audio_init(void)
                       ESP_FAIL, fail, TAG, "open speaker");
     ESP_GOTO_ON_FALSE(esp_codec_dev_open(s_mic, &mic_fs) == ESP_CODEC_DEV_OK,
                       ESP_FAIL, fail, TAG, "open mic");
+
+    /* esp_codec_dev_open() overrides channel_mask to the left slot when
+     * channel == 1. Reconfigure RX back to I2S_STD_SLOT_RIGHT where the
+     * Watcher mic outputs data; otherwise captured PCM is silent. */
+    i2s_std_slot_config_t rx_slot = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+        I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    rx_slot.slot_mask = I2S_STD_SLOT_RIGHT;
+    ESP_GOTO_ON_ERROR(i2s_channel_disable(s_rx_chan), fail, TAG, "rx disable");
+    ESP_GOTO_ON_ERROR(i2s_channel_reconfig_std_slot(s_rx_chan, &rx_slot),
+                      fail, TAG, "rx slot right");
+    ESP_GOTO_ON_ERROR(i2s_channel_enable(s_rx_chan), fail, TAG, "rx re-enable");
+
     ESP_GOTO_ON_FALSE(esp_codec_dev_set_in_gain(s_mic, BSP_AUDIO_MIC_GAIN_DB) ==
                             ESP_CODEC_DEV_OK,
                       ESP_FAIL, fail, TAG, "mic gain");

@@ -38,6 +38,13 @@ unknown; revision-specific orientation and imagery have not been verified.
 - LCD, touch, knob, IO expander, audio, battery and SD card pins live in the
   vendor BSP: `SenseCAP-Watcher-Firmware/components/sensecap-watcher/include/sensecap-watcher.h`
   and are transcribed with sources into `bsp/include/bsp_pins.h`.
+- Audio mic slot quirk: the ES7243/ES7243E ADC outputs on the right I2S slot
+  (`I2S_STD_SLOT_RIGHT`). `esp_codec_dev_open()` overrides `channel_mask` to
+  the left slot when `channel == 1`, so RX must be reconfigured back to
+  `I2S_STD_SLOT_RIGHT` after opening the mic (handled inside `bsp_audio_init()`).
+- Bottom USB-C serial ports: connecting the board enumerates two USB CDC ports
+  (e.g. two `/dev/cu.usbmodem*` on macOS). Identify the ESP32-S3 port with
+  `esptool --chip esp32s3 --port <port> flash-id` (32 MB flash).
 - Power measurements require the actual board revision, supply and workload;
   no current source-bound power characterization is recorded.
 
