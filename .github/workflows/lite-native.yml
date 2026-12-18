@@ -47,9 +47,8 @@ jobs:
           if [[ "${{ contains(github.event.head_commit.message, '[probe]') }}" == true ]]; then
             args+=(--no-run)
           fi
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cargo test --locked --release -p codecraft --lib windows_idf
-          fi
+          # Exercise both LF and CRLF on every producer.
+          cargo test --locked --release -p codecraft --lib windows_idf
           cargo test --locked --release -p codecraft --test configuration --test lite_matrix --test lite_registry_matrix --test lite "${args[@]}"
           cd .codecraft/cargo/release
           suffix=''
