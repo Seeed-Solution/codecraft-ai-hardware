@@ -15,21 +15,34 @@ Read [the user flow](references/user-flow.md) before planning or executing.
 Guide the conversation in the user's language. Keep task selection, label
 design, file organization and training with the agent.
 
-**Choices are clickable, never prose.** Whenever the next step has
-enumerable options — capture source, what the device should report, plan
-agreement, ready to record / camera visible, stop or continue a batch,
-boxes reviewed, switching source, flashing firmware, uploading (both when
-already signed in and after giving an approval link), text-only training,
-deploying, deploy/firmware plan approval, default device address, stopping
-or deleting a job — present it with the host's structured question tool
-(`AskQuestion` in Grok Build; the equivalent multiple-choice UI in other
-clients), not as a numbered or bulleted list in a paragraph and never as
-"reply 1/2/3" or "tell me when done". Give 2-4 short options in the user's
-language, recommended or most likely first, one decision per question. End
-the turn on the question; do not also continue with commands. Use plain
-text only when the client has no structured question tool. Free-form input
-is only for open values (a file path, custom label/model name, or
-unstructured symptom description).
+**Choices are clickable and self-contained, never collapsed prose.** Whenever
+the next step has enumerable options — capture source, what the device should
+report, plan agreement, ready to record / camera visible, stop or continue a
+batch, boxes reviewed, switching source, flashing firmware, preview result,
+uploading (both when already signed in and after giving an approval link),
+text-only training, deploying, deploy/firmware plan approval, default device
+address, stopping or deleting a job — present it with the host's structured
+question tool (`AskQuestion` in Grok Build; the equivalent multiple-choice UI
+in other clients), not as a numbered or bulleted list in a paragraph and
+never as "reply 1/2/3" or "tell me when done". **Put everything the user must
+read before deciding — the proposed plan summary, local page URL, full
+`verification_url` + user code, or firmware/deploy plan — directly inside the
+question `prompt`**, because the client may collapse assistant text emitted
+before the question UI. Give 2-4 short options in the user's language,
+recommended or most likely first, one decision per question. End the turn on
+the question; do not also continue with commands. Use plain text only when
+the client has no structured question tool. Free-form input is only for open
+values (a file path, custom label/model name, or unstructured symptom
+description).
+
+**Open local pages automatically.** Whenever you start a local page
+(`collect-serve`, `/preview.html`, `device-preview`, or the reCamera Pro
+deploy page), open its URL immediately: use the host's built-in browser first
+(e.g. `cursor-ide-browser` `browser_navigate` when available), otherwise open
+it in the system default browser (`open` on macOS, `xdg-open` on Linux,
+`start` on Windows), and still include the URL inside the question `prompt`.
+Never auto-open SenseCraft login/Console pages; put `verification_url` inside
+the question `prompt` so the user clicks it themselves.
 
 ## 1. Choose the source first
 
@@ -47,10 +60,10 @@ method yet.
 - Owning, connecting or targeting a Watcher does not select its camera.
   Reuse an explicit choice or supplied dataset. If the user changes the
   source, stop the previous capture and keep the target and confirmed goal.
-- After the plan is agreed, offer a local preview so the user can see the
-  photos. Do not open a browser or hand off to Console without an explicit
-  request. A camera choice or login approval is not a request to open a page.
-  Do not edit the Skill to work around a missing capability.
+- After the plan is agreed, start and automatically open the local collection
+  page (built-in browser first, otherwise default browser) so the user can
+  see the photos. Never hand off to Console or auto-open login pages. Do not
+  edit the Skill to work around a missing capability.
 - Skip collection for status/download, or for explicitly requested and
   confirmed text-only training. Never substitute `detect-quick` for missing
   images, unsupported capture or failed training.
@@ -143,10 +156,11 @@ use the user's language.
 python3 scripts/train_cli.py collect-serve --source "$SOURCE" --task "$TASK" --device "$DEVICE_ID" --dataset-dir "$WORKDIR/dataset" "${GROUPS_ARGS[@]}" --goal "$GOAL" --lang "$PAGE_LANG"
 ```
 
-Share the collection URL before saving a batch. The user must watch the live
-picture on that page; do not capture blindly. Do not open a browser for login
-without an explicit request. `--goal` is the photo or sound-sample count per
-group. Select the current `LABEL` with
+Open the collection URL immediately (built-in browser first, otherwise
+default browser) and include it in the structured question `prompt` before
+saving a batch. The user must watch the live picture on that page; do not
+capture blindly. Do not auto-open login pages. `--goal` is the photo or
+sound-sample count per group. Select the current `LABEL` with
 `python3 scripts/train_cli.py collect-select --dataset-dir "$WORKDIR/dataset" --group "$LABEL"`.
 For a device camera (Watcher, Grove Vision AI V2, A1102, XIAO ESP32S3 Sense)
 or device microphone (XIAO ESP32S3 Sense with sound firmware, ReSpeaker),
@@ -285,31 +299,38 @@ classifying each new frame. Sound pages show live scores below the waveform
 from the same microphone. Keep `collect-serve` running. Do not ask the user to
 click Train or Start preview.
 
-In the same message that reports the last group is complete, tell the user
-that the page is now training automatically and will open the live preview
-(share the preview URL), then offer the **upload to SenseCraft** with an
-approval link right away:
+Wait for local training to finish (poll `/collection` until `trained: true`),
+then **open `/preview.html` automatically** (built-in browser first, otherwise
+default browser; for sound, keep the sound page open) so the user can test
+live recognition first. Present a structured question whose `prompt` includes
+the preview URL, validation accuracy, labels, and target device, asking how
+the preview looks (looks good, upload to SenseCraft / needs more samples or
+retraining / keep local only). **Do not ask to upload or deploy before the
+user has seen the preview.**
+
+Only after the user confirms the preview is good and chooses to upload:
 
 1. Run `auth status`. If authorization is missing or expired, run
    `auth init --no-wait` while `collect-serve` is running. The collection and
    preview pages then show an "Authorize upload" card with the same link.
-2. Explain in one or two sentences that uploading converts the model for the
-   device, stores it privately in the user's SenseCraft model library so it
-   can be deployed later, and sends the model plus the labeled photos or sound
-   samples. Show the proposed model name, labels and target device. Give the
-   `verification_url` unchanged and say: open it to upload, or ignore it to
-   keep everything local.
-3. Present a structured question (I authorized, upload now / keep it local
-   only) and **end the turn**. Opening the link and approving it is the
-   consent to upload. When the user picks upload, run `auth init --resume`;
-   on success run the saving steps below without asking again. If the user
-   picks local only, or the link expired before approval, do not upload;
-   offer a new link only when the user asks to upload.
+2. Present a structured question whose `prompt` contains the **full
+   `verification_url` unchanged** (and `user_code`), what will be uploaded
+   (model + labeled photos or sound samples to the user's private SenseCraft
+   model library for later deployment), and the proposed model name, labels
+   and target device, with options (I authorized, upload now / keep it local
+   only). **End the turn.** Opening the link and approving it is the consent
+   to upload.
+3. When the user picks upload, run `auth init --resume`; on success run the
+   saving steps below without asking again. If the user picks local only, or
+   the link expired before approval, do not upload; offer a new link only
+   when the user asks to upload.
 
-If authorization is already valid, ask the single upload question as a
-structured question (upload to SenseCraft / keep it local only) and wait
-for the answer. For detection, give the link in the same way right after
-your boxes are drawn and the user is asked to check them.
+If authorization is already valid when the user chooses to upload after
+preview, run the saving steps directly without another login step. For cloud
+detection (`detect-images`, which has no local browser preview before cloud
+training), put the collection URL and — if login is needed — the full
+`verification_url` directly inside the box-review question `prompt` so the
+user can review boxes and approve upload in one place.
 
 ## 4. Train only the agreed task
 

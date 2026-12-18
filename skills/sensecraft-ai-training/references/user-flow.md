@@ -63,11 +63,19 @@ flowchart TD
 - A deployment target is not a capture choice. Never combine the source
   question with authentication, links, class setup or training commands.
 - Every enumerable step (source, desired result, plan agreement, ready to
-  record, stop/continue batch, boxes reviewed, source switch, firmware flash,
-  upload, deploy, plan/address/destructive confirmation) is a structured
-  clickable question (`AskQuestion` in Grok Build), never a prose list or
-  "reply 1" / "tell me when done"; one decision per question, options in the
-  user's language.
+  record, stop/continue batch, boxes reviewed, preview result, source switch,
+  firmware flash, upload, deploy, plan/address/destructive confirmation) is a
+  structured clickable question (`AskQuestion` in Grok Build), never a prose
+  list or "reply 1" / "tell me when done"; one decision per question, options
+  in the user's language. Put the plan summary, local URL, full
+  `verification_url` + code, or deploy plan directly inside the question
+  `prompt` so it is never hidden when preceding text collapses.
+- Open local pages (`collect-serve`, `/preview.html`, `device-preview`,
+  reCamera Pro deploy page) automatically: built-in browser first, otherwise
+  system default browser, and still include the URL in the question `prompt`.
+  For browser classification, always open `/preview.html` after local
+  training finishes and let the user verify the preview before offering
+  upload or deploy.
 - For a cup project, after the source is known, clarify whether the user
   needs to know if a cup is present, which kind it is, or where it is.
   Design the groups or boxes from that answer. On Watcher, Grove Vision AI V2
