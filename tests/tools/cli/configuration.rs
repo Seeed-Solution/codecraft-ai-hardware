@@ -102,9 +102,34 @@ fn optional_secret_credentials_get_an_author_hint_without_blocking() {
 }
 
 #[test]
-fn required_secrets_and_hub_filled_keys_get_no_hint() {
+fn any_optional_field_without_a_default_gets_a_hint_not_only_secrets() {
+    // 测试反馈：不能只修 DeepSeek key 这一个字段，凡是“不填就用不了”的参数都应必填。
+    // 非密钥参数（私有服务地址、城市、整数参数）同样会烧出“缺参数”的固件，必须同样提示。
+    let fields = json!([
+        {"key":"service_url","name":"Service URL","type":"string"},
+        {"key":"city","name":"City","type":"string","required":false,"max_bytes":32},
+        {"key":"poll_count","name":"Poll count","type":"integer","required":false,"minimum":1,"maximum":10},
+        {"key":"model","name":"Model","type":"string","default":"deepseek-chat","required":false},
+        {"key":"interval_s","name":"Interval","type":"integer","default":60,"minimum":1,"maximum":3600},
+        {"key":"station","name":"Station","type":"string","required":true}
+    ]);
+    let hints = advisories(&fields);
+    // 只有前三个：无默认值且非必填。有默认值的、必填的都不提示。
+    assert_eq!(hints.len(), 3, "{hints:?}");
+    assert!(hints[0].contains("service_url"));
+    assert!(hints[1].contains("city"));
+    assert!(hints[2].contains("poll_count"));
+    // 仍然只是提示：声明依然合法。
+    let mut doc = schema();
+    doc["precheck_fields"] = fields;
+    validate(&doc).unwrap();
+}
+
+#[test]
+fn required_fields_defaults_and_hub_filled_keys_get_no_hint() {
     let fields = json!([
         {"key":"deepseek_api_key","name":"DeepSeek API key","type":"string","secret":true,"required":true},
+        {"key":"service_url","name":"Service URL","type":"string","required":true},
         {"key":"api_origin","name":"API origin","type":"string"},
         {"key":"device_eui","name":"Device EUI","type":"string"},
         {"key":"device_key","name":"Device key","type":"string","secret":true},

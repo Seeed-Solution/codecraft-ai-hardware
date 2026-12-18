@@ -14,11 +14,11 @@ Wi-Fi network or call an external API.
 
 ```json
 {
-  "app_id": "wio-tracker-l2.config_demo",
+  "app_id": "example.weather_report",
   "schema_version": 1,
   "precheck_fields": [
     {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":false,"max_bytes":32},
-    {"key":"api_token","name":"API token","type":"string","secret":true},
+    {"key":"api_token","name":"API token","type":"string","secret":true,"required":true},
     {"key":"report_interval_s","name":"Scan interval (seconds)","type":"integer","default":60,"minimum":1,"maximum":3600}
   ]
 }
@@ -40,15 +40,23 @@ password. Other fields keep the author's declared `required`. Missing
 `required` is optional in this schema.
 
 Mark a field `"required": true` when the application cannot do its job without
-it. This is mandatory for every credential the application itself uses to call
-a third-party or private service (for example a DeepSeek, OpenAI or weather API
-key). The Hub flash dialog lets the installer proceed with an optional field
-left empty, which produces a device that flashes successfully and then fails at
-runtime. Only these stay optional: `wifi_ssid`, `wifi_password`, the four
-official keys above, and settings that have a usable `default`. Secret fields
-cannot declare a default, so a secret the application needs is always
-`required: true`. `firmware merge` reports a `warnings` entry for any other
-secret field that is not required; the warning never blocks the release.
+it. This applies to every kind of field, not only secrets: an API key, a private
+service address, a city or station name, an integer parameter. The Hub flash
+dialog lets the installer proceed with an optional field left empty, which
+produces a device that flashes successfully and then fails at runtime. Ask for
+each field: if it is left empty, does the application still work? If not, it is
+`required: true`. This is mandatory for every credential the application itself
+uses to call a third-party or private service (for example a DeepSeek, OpenAI or
+weather API key).
+
+Only these stay optional: `wifi_ssid`, `wifi_password`, the four official keys
+below, settings that have a usable `default`, and fields the application really
+runs without. Secret fields cannot declare a default, so a secret the
+application needs is always `required: true`. Do not write `"required": false`
+on every field to make the dialog easier to pass. `firmware merge` reports a
+`warnings` entry for every field that is not required, has no `default` and is
+not in the optional list above; the warning never blocks the release, so review
+each one and either mark the field required or keep it optional on purpose.
 
 Official CodeCraft Hub applications that call the Device API still need the
 runtime keys `api_origin`, `device_eui`, `device_key` and `org_id`. Those keys

@@ -124,9 +124,9 @@ pub fn validate(schema: &J) -> Result<()> {
     Ok(())
 }
 
-/// Keys that stay optional on purpose: Wi-Fi may be provisioned later or be open, and the
-/// official Device API keys are written by Hub itself rather than typed by the installer.
-const OPTIONAL_SECRET_KEYS: &[&str] = &[
+/// 有意保持可选的 key：Wi-Fi 可能稍后配网或是开放网络；官方 Device API 的四个 key
+/// 由 Hub 在烧录后自动写入，不需要安装者手填。
+const OPTIONAL_KEYS: &[&str] = &[
     "wifi_ssid",
     "wifi_password",
     "api_origin",
@@ -135,26 +135,32 @@ const OPTIONAL_SECRET_KEYS: &[&str] = &[
     "org_id",
 ];
 
-/// Author hints for a declaration that is valid but probably flashes a firmware that cannot work.
+/// 给应用作者的提示：声明合法，但烧出来的固件很可能不能用。
 ///
-/// A secret field that is not `required` lets the Hub flash dialog proceed with an empty value.
-/// For a credential the application needs to call its own third-party service (for example a
-/// DeepSeek API key) that produces a device that flashes fine and then fails at runtime.
-/// This never rejects the declaration because some secrets are genuinely optional.
-/// Returns one message per suspicious field, in declaration order.
+/// 背景（缺陷 APPLICA-23）：Hub 烧录弹窗允许安装者把“非必填”字段留空。应用缺了它就
+/// 工作不了的参数（第三方 API key、私有服务地址、城市名等）一旦被写成可选，就会出现
+/// “烧录成功、运行时才失败”。工具无法判断应用逻辑，所以只按可观察的条件提示：
+/// 字段既不是必填、又没有可用的 `default`、也不在上面的白名单里。
+/// 这里不区分是否为密钥：测试要求“不填就用不了的参数都必须必填”，不能只管某一类字段。
+/// 显式写了 `"required": false` 的字段同样提示，因为 AI 容易把所有字段都写成可选。
+///
+/// 只返回提示、绝不拒绝声明：确实有些可选功能参数可以留空，需要作者自己确认。
+/// 返回值：每个可疑字段一条消息，按声明顺序排列。
 pub fn advisories(precheck_fields: &J) -> Vec<String> {
     let Some(fields) = precheck_fields.as_array() else {
         return vec![];
     };
     fields
         .iter()
-        .filter(|f| f["secret"] == true && f["required"] != true)
+        // 必填字段安装者必须填写；有 default 的字段留空也有可用值，二者都不会烧出“缺参数”的固件。
+        .filter(|f| f["required"] != true && f.get("default").is_none())
         .filter_map(|f| f["key"].as_str())
-        .filter(|key| !OPTIONAL_SECRET_KEYS.contains(key))
+        .filter(|key| !OPTIONAL_KEYS.contains(key))
         .map(|key| {
             format!(
-                "Secret field `{key}` is not required, so the firmware can be flashed without it. \
-                 Set `\"required\": true` in app-config.json if the application cannot work without this credential."
+                "Field `{key}` is not required and has no default, so the firmware can be flashed with it empty. \
+                 Set `\"required\": true` in app-config.json if the application cannot work without it; \
+                 keep it optional only when running without a value is acceptable."
             )
         })
         .collect()
