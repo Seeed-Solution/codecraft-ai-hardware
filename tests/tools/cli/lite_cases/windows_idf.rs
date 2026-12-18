@@ -69,3 +69,23 @@ fn windows_compile_commands_keep_paths_and_escaped_definition_quotes() {
     );
     assert!(compile_tokens("gcc \"bad", true).is_err());
 }
+
+#[test]
+fn firmware_input_accepts_cmake_drive_spelling_only_within_project() {
+    use super::image::firmware_relative;
+    use std::path::Path;
+    let root = Path::new(r"\\?\D:\workspace");
+    let config = Path::new(r"D:\workspace/app/sdkconfig");
+    assert_eq!(
+        firmware_relative(root, config, true).unwrap(),
+        Path::new("app/sdkconfig")
+    );
+    assert!(firmware_relative(root, config, false).is_err());
+    for other in [
+        r"D:\workspace2/sdkconfig",
+        r"C:\workspace/sdkconfig",
+        r"D:\other/sdkconfig",
+    ] {
+        assert!(firmware_relative(root, Path::new(other), true).is_err());
+    }
+}

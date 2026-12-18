@@ -28,7 +28,11 @@ function run(program, ...args) {
   return result.data
 }
 function test(name, settings) {
-  execFileSync(executable(name), ['--ignored', '--nocapture'], {
+  const entry = name === 'lite_matrix' ? 'watcher_full_and_lite_match' : 'signed_registry_offline_matrix'
+  const program = executable(name)
+  const tests = execFileSync(program, ['--ignored', '--list'], {encoding: 'utf8'})
+  assert(tests.split(/\r?\n/).includes(entry + ': test'), 'Missing native test: ' + entry)
+  execFileSync(program, ['--ignored', '--exact', entry, '--nocapture'], {
     env: {...env, ...settings}, stdio: 'inherit'
   })
 }
@@ -133,13 +137,20 @@ function verify() {
     assert.equal(sha(bundled), sha(cli))
     assert.equal(sha(join(fresh, 'kit.json')), digest)
     const args = ['--kit', fresh, '--sha256', digest]
-    assert.equal(run(bundled, 'lite', 'kit', 'check', ...args).profile_count, count)
+    const checked = run(bundled, 'lite', 'kit', 'check', ...args)
+    assert.equal(checked.status, 'passed')
+    assert.equal(checked.profile_count, count)
     const app = join(work, 'app' + count)
     const ready = join(work, 'ready' + count)
     fs.cpSync(join(fresh, 'examples', sticky), app, {recursive: true})
-    assert.equal(run(bundled, 'setup', '--project', app, '--auto', ...args).backend, 'lite')
-    run(bundled, 'verify-project', app)
+    const installed = run(bundled, 'setup', '--project', app, '--auto', ...args)
+    assert.equal(installed.backend, 'lite')
+    assert.equal(installed.status, 'passed')
+    assert.equal(installed.profile, sticky)
+    assert.equal(run(bundled, 'verify-project', app).status, 'passed')
     const result = run(bundled, 'build-project', app, '--firmware', 'factory', '--output', ready)
+    assert.equal(result.backend, 'lite')
+    assert.equal(result.results.length, 1)
     assert.equal(result.results[0].status, 'passed')
     assert.equal(result.image.sha256, catalog.profiles[sticky].bin_sha256)
     assert.equal(result.firmware.status, 'passed')

@@ -98,8 +98,28 @@ fn sdk(request: &J) -> Result<J> {
     );
     parse(&String::from_utf8(out.stdout)?)
 }
+pub(super) fn firmware_relative<'a>(
+    root: &Path,
+    path: &'a Path,
+    windows: bool,
+) -> Result<&'a Path> {
+    if let Ok(relative) = path.strip_prefix(root) {
+        return Ok(relative);
+    }
+    if windows {
+        let drive = super::idf_directory(true, root)?;
+        return path
+            .strip_prefix(Path::new(&drive))
+            .context("Firmware input outside the project");
+    }
+    anyhow::bail!("Firmware input outside the project")
+}
+
 fn record(root: &Path, path: &Path) -> Result<J> {
-    let relative = path.strip_prefix(root)?;
+    // IDF serializes config_file as a drive path while Rust canonicalizes
+    // the project root with a verbatim prefix. Compare the same spelling,
+    // then re-check the original relative path under the trusted root.
+    let relative = firmware_relative(root, path, cfg!(windows))?;
     let safe = safe(root, &relative.to_string_lossy())?;
     ensure!(!safe.is_symlink(), "Firmware input symlink");
     let size = std::fs::metadata(&safe)?.len();
