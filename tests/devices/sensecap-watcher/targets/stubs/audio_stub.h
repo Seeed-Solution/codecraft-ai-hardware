@@ -41,7 +41,8 @@ typedef struct { const audio_codec_ctrl_if_t *ctrl_if; } es7243_codec_cfg_t;
 typedef struct { const audio_codec_ctrl_if_t *ctrl_if; } es7243e_codec_cfg_t;
 typedef struct { int dev_type; const audio_codec_if_t *codec_if;
                  const audio_codec_data_if_t *data_if; } esp_codec_dev_cfg_t;
-typedef struct { int bits_per_sample,channel,sample_rate; } esp_codec_dev_sample_info_t;
+#define ESP_CODEC_DEV_MAKE_CHANNEL_MASK(channel) ((uint16_t)1 << (channel))
+typedef struct { int bits_per_sample,channel; uint16_t channel_mask; int sample_rate; } esp_codec_dev_sample_info_t;
 esp_err_t i2s_new_channel(const i2s_chan_config_t *cfg,i2s_chan_handle_t *tx,i2s_chan_handle_t *rx);
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t handle,const i2s_std_config_t *cfg);
 esp_err_t i2s_channel_enable(i2s_chan_handle_t handle);
