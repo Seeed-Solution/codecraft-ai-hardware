@@ -22,8 +22,8 @@ from sscma_serial import device_info as _device_info
 _PROMPT = b"Xmodem download and burn FW image"
 _END_PROMPT = b"Do you want to end file transmission and reboot system"
 HIMAX = {
-    37: {"address": 0xA00000, "prompt": 25.0, "end": 10.0, "settle": 1.2, "pulse": 0.05, "double": True},
-    36: {"address": 0x400000, "prompt": 12.0, "end": 20.0, "settle": 0.0, "pulse": 0.1, "double": False},
+    37: {"address": 0xA00000, "prompt": 25.0, "end": 30.0, "settle": 1.2, "pulse": 0.05, "double": True},
+    36: {"address": 0x400000, "prompt": 12.0, "end": 30.0, "settle": 0.0, "pulse": 0.1, "double": False},
     41: {"address": 0x400000, "prompt": 25.0, "end": 30.0, "settle": 1.2, "pulse": 0.05, "double": True},
 }
 # src/device/xiao32SscmaApp.js XIAO_S3_FLASH_*: vision model 0x400000, audio model 0x500000,
@@ -89,18 +89,25 @@ def _read_until(link, marker: bytes, timeout: float, keepalive: bytes = b"") -> 
     return False
 
 
-def _xmodem_send(link, data: bytes, progress=None) -> None:
+def _xmodem_send(link, data: bytes, progress=None) -> bytes:
+    """Send `data`; return the bytes read after EOT (they may already hold the end prompt)."""
     read_timeout = 20.0 if len(data) > 1024 * 1024 else 15.0
-    timeouts = 0
+    # Prompt text (e.g. reprinted after answering "n") may precede 'C'; only silence counts as a
+    # timeout, so how fast the host clears its input buffer cannot decide the outcome.
+    timeouts = stray = 0
     while True:
         code = _read_byte(link, read_timeout)
         if code == _CRC:
             break
+        if code is not None:
+            stray += 1
+            if stray > 64 * 1024:
+                raise DeviceError("Bootloader did not start Xmodem.")
+            continue
         timeouts += 1
         if timeouts > _MAX_TIMEOUTS:
             raise DeviceError("Bootloader did not start Xmodem.")
-        if code is None:
-            time.sleep(0.5)
+        time.sleep(0.5)
 
     total = (len(data) + _BLOCK - 1) // _BLOCK
     block, offset = 1, 0
@@ -134,27 +141,33 @@ def _xmodem_send(link, data: bytes, progress=None) -> None:
                 raise DeviceError(f"Xmodem timed out at block {block}/{total}.")
             time.sleep(min(2.0, 0.2 + block_retries * 0.1 + (0.3 if len(data) > 1024 * 1024 else 0)))
 
-    # One EOT per window: keep reading within the window and skip stray bytes (e.g. a
-    # multi-byte reply or boot chatter) instead of resending EOT after every non-ACK byte.
+    # Bootloaders differ in what follows EOT: ACK then the end prompt, the prompt then ACK, or
+    # only the prompt (it then waits for y/n and never ACKs). Keep every byte so the prompt is
+    # not swallowed, and treat a seen prompt as the end of transfer in any order.
     errors = timeouts = 0
-    trailing = bytearray()
+    seen = bytearray()
     while True:
         link.write(bytes([_EOT]))
         deadline = time.monotonic() + read_timeout
         got_ack = got_nak = False
         while time.monotonic() < deadline:
-            code = _read_byte(link, min(0.2, max(0.05, deadline - time.monotonic())))
-            if code is None:
+            chunk = _read_chunk(link, min(0.2, max(0.05, deadline - time.monotonic())))
+            if not chunk:
                 continue
-            trailing = (trailing + bytes([code]))[-16:]
-            if code == _ACK:
+            start = len(seen)
+            seen += chunk
+            if _END_PROMPT in seen:
+                return bytes(seen)
+            if _ACK in seen[start:]:
                 got_ack = True
-                break
-            if code == _NAK:
+            elif _NAK in seen[start:] and not got_ack:
                 got_nak = True
                 break
+            if got_ack:
+                # Give the prompt a moment to follow the ACK; _end_prompt keeps waiting.
+                break
         if got_ack:
-            return
+            return bytes(seen)
         if got_nak:
             errors += 1
             if errors > _MAX_ERRORS:
@@ -162,9 +175,14 @@ def _xmodem_send(link, data: bytes, progress=None) -> None:
             continue
         timeouts += 1
         if timeouts > _MAX_TIMEOUTS:
-            seen = f" Last bytes: {trailing.hex(' ')}." if trailing else ""
-            raise DeviceError(f"The device did not acknowledge end of transfer.{seen}")
+            tail = f" Last bytes: {bytes(seen[-16:]).hex(' ')}." if seen else ""
+            raise DeviceError(f"The device did not acknowledge end of transfer.{tail}")
         time.sleep(0.5)
+
+
+def _read_chunk(link, timeout: float) -> bytes:
+    link.timeout = timeout
+    return link.read(max(1, link.in_waiting))
 
 
 def _reset(link) -> None:
@@ -194,8 +212,9 @@ def _enter_bootloader(link, cfg) -> None:
     link.reset_input_buffer()
 
 
-def _end_prompt(link, answer: bytes, timeout: float) -> None:
-    if not _read_until(link, _END_PROMPT, timeout):
+def _end_prompt(link, answer: bytes, timeout: float, seen: bytes = b"") -> None:
+    """Answer the end prompt, which may already have arrived together with the EOT reply."""
+    if _END_PROMPT not in seen and not _read_until(link, _END_PROMPT, timeout):
         raise DeviceError("The device bootloader did not finish the transfer.")
     link.write(answer)
 
@@ -209,11 +228,11 @@ def flash_partition(link, data: bytes, offset: int, progress=None, cfg=None) -> 
     _enter_bootloader(link, cfg)
     if offset:
         link.reset_input_buffer()
-        _xmodem_send(link, _offset_packet(offset))
-        _end_prompt(link, b"n", cfg["end"])
-    link.reset_input_buffer()
-    _xmodem_send(link, data, progress)
-    _end_prompt(link, b"y", cfg["end"])
+        seen = _xmodem_send(link, _offset_packet(offset))
+        _end_prompt(link, b"n", cfg["end"], seen)
+    # Do not clear input here: after "n" the bootloader may already have sent 'C' for the image.
+    seen = _xmodem_send(link, data, progress)
+    _end_prompt(link, b"y", cfg["end"], seen)
     time.sleep(2.0)
     link.reset_input_buffer()
     time.sleep(1.0)

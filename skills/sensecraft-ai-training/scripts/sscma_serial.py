@@ -142,7 +142,14 @@ def wait_ready(link, ready_wait: float = _READY_WAIT, cr_start=True) -> None:
 def command(link, line: str, name: str, timeout: float = 5.0, cr_start=True):
     """Send one AT line and return the matching type-0 reply, if any."""
     link.reset_input_buffer()
-    link.write(line.encode("utf-8"))
+    # Long lines (AT+INFO) sent in one burst at 921600 can overrun the device UART RX buffer;
+    # pace them in small chunks so the result does not depend on the host or USB bridge.
+    data = line.encode("utf-8")
+    for start in range(0, len(data), 64):
+        link.write(data[start:start + 64])
+        if len(data) > 64:
+            link.flush()
+            time.sleep(0.002)
     link.timeout = 0.05
     for obj in frames(link, time.monotonic() + timeout, cr_start):
         if obj.get("type") == 0 and obj.get("name") == name:
