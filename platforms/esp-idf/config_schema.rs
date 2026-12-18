@@ -124,6 +124,42 @@ pub fn validate(schema: &J) -> Result<()> {
     Ok(())
 }
 
+/// Keys that stay optional on purpose: Wi-Fi may be provisioned later or be open, and the
+/// official Device API keys are written by Hub itself rather than typed by the installer.
+const OPTIONAL_SECRET_KEYS: &[&str] = &[
+    "wifi_ssid",
+    "wifi_password",
+    "api_origin",
+    "device_eui",
+    "device_key",
+    "org_id",
+];
+
+/// Author hints for a declaration that is valid but probably flashes a firmware that cannot work.
+///
+/// A secret field that is not `required` lets the Hub flash dialog proceed with an empty value.
+/// For a credential the application needs to call its own third-party service (for example a
+/// DeepSeek API key) that produces a device that flashes fine and then fails at runtime.
+/// This never rejects the declaration because some secrets are genuinely optional.
+/// Returns one message per suspicious field, in declaration order.
+pub fn advisories(precheck_fields: &J) -> Vec<String> {
+    let Some(fields) = precheck_fields.as_array() else {
+        return vec![];
+    };
+    fields
+        .iter()
+        .filter(|f| f["secret"] == true && f["required"] != true)
+        .filter_map(|f| f["key"].as_str())
+        .filter(|key| !OPTIONAL_SECRET_KEYS.contains(key))
+        .map(|key| {
+            format!(
+                "Secret field `{key}` is not required, so the firmware can be flashed without it. \
+                 Set `\"required\": true` in app-config.json if the application cannot work without this credential."
+            )
+        })
+        .collect()
+}
+
 pub fn from_image(bytes: &[u8]) -> Result<Option<J>> {
     let mut markers = bytes
         .windows(MARKER.len())

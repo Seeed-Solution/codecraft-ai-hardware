@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use codecraft::platform::esp_idf::config_schema::{from_image, validate, verify_metadata};
+use codecraft::platform::esp_idf::config_schema::{
+    advisories, from_image, validate, verify_metadata,
+};
 use serde_json::{json, Value};
 
 fn schema() -> Value {
@@ -78,4 +80,38 @@ fn declared_bounds_and_default_record_fit_both_wire_and_storage() {
         let field = json!({"key":"ssid","type":"string","name":"SSID","default":"a".repeat(size)});
         assert_eq!(validate_field(&mut doc, field), expected);
     }
+}
+
+#[test]
+fn optional_secret_credentials_get_an_author_hint_without_blocking() {
+    // 缺陷 APPLICA-23：应用必需的第三方密钥被写成可选，用户不填也能烧录。
+    let fields = json!([
+        {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":false},
+        {"key":"wifi_password","name":"Wi-Fi password","type":"string","secret":true,"required":false},
+        {"key":"deepseek_api_key","name":"DeepSeek API key","type":"string","secret":true,"required":false},
+        {"key":"weather_token","name":"Weather token","type":"string","secret":true},
+        {"key":"deepseek_model","name":"DeepSeek model","type":"string","default":"deepseek-chat","required":false}
+    ]);
+    let hints = advisories(&fields);
+    assert_eq!(hints.len(), 2);
+    assert!(hints[0].contains("deepseek_api_key") && hints[1].contains("weather_token"));
+    // 提示不影响校验：同一份声明依然合法，作者可以有意保持可选。
+    let mut doc = schema();
+    doc["precheck_fields"] = fields;
+    validate(&doc).unwrap();
+}
+
+#[test]
+fn required_secrets_and_hub_filled_keys_get_no_hint() {
+    let fields = json!([
+        {"key":"deepseek_api_key","name":"DeepSeek API key","type":"string","secret":true,"required":true},
+        {"key":"api_origin","name":"API origin","type":"string"},
+        {"key":"device_eui","name":"Device EUI","type":"string"},
+        {"key":"device_key","name":"Device key","type":"string","secret":true},
+        {"key":"org_id","name":"Org ID","type":"string","secret":true,"required":false},
+        {"key":"wifi_password","name":"Wi-Fi password","type":"string","secret":true}
+    ]);
+    assert!(advisories(&fields).is_empty());
+    assert!(advisories(&json!([])).is_empty());
+    assert!(advisories(&json!(null)).is_empty());
 }

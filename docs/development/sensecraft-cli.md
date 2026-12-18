@@ -66,6 +66,12 @@ from the signed-in account and the selected Dev Kit. Also set Hub
 list and optional wifi fields are written on the Hub flash block. Before that
 step, confirm `sensecraft-cli firmware --help` lists `import-release`.
 
+For an application that calls its own third-party or private service (for
+example a DeepSeek API key), the credential the user must supply stays in
+`precheck_fields` with `"required": true`, otherwise the Hub dialog lets the
+installer flash without it. This is separate from the optional official keys
+above.
+
 The CLI supplies development-device credentials and does not export the Device
 API origin. After an active profile exists, list the development device and run
 `device devkit key`. Browser login and `auth add` do not return a DeviceKey.
