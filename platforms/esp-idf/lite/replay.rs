@@ -71,7 +71,7 @@ fn dependencies(
         .strip_prefix("main:")
         .context("Invalid GCC dependency rule")?;
     let mut seen = false;
-    for file in shlex::split(rule).context("Invalid include path")? {
+    for file in headers::gcc_words(rule).context("Invalid include path")? {
         let actual = build
             .join(&file)
             .canonicalize()

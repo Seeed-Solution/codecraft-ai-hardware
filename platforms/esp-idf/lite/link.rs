@@ -72,7 +72,7 @@ fn command(build: &Path, elf: &str, compiler: &Path) -> Result<Vec<String>> {
             .context("Unsupported pre/post-link actions")?
             .to_owned()
     };
-    let mut words = shlex::split(&cmd)
+    let mut words = super::headers::gcc_words(&cmd)
         .context("Invalid ELF command quoting")?
         .into_iter();
     let driver = words.next().context("Missing linker")?;
@@ -100,7 +100,8 @@ fn command(build: &Path, elf: &str, compiler: &Path) -> Result<Vec<String>> {
                 "Unexpected linker response file"
             );
             args.extend(
-                shlex::split(&fs::read_to_string(path)?).context("Invalid linker response file")?,
+                super::headers::gcc_words(&fs::read_to_string(path)?)
+                    .context("Invalid linker response file")?,
             );
         } else {
             args.push(word);

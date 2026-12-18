@@ -106,8 +106,15 @@ impl Inputs<'_> {
             path == self.build.join("toolchain/cflags"),
             "Unexpected GCC response file"
         );
-        shlex::split(&fs::read_to_string(path)?).context("Malformed GCC response file")
+        gcc_words(&fs::read_to_string(path)?).context("Malformed GCC response file")
     }
+}
+
+// CMake writes toolchain response files with native line endings. shlex
+// treats a carriage return as part of the argument, unlike GCC. Normalize
+// CRLF only, before splitting, so quoting and escapes stay intact.
+pub(crate) fn gcc_words(text: &str) -> Option<Vec<String>> {
+    shlex::split(&text.replace("\r\n", "\n"))
 }
 
 // Ninja emits native separators in Windows compile_commands.json. A
@@ -310,7 +317,7 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
         ensure!(
             config["COMPILER_CXX_EXCEPTIONS"] == false
                 && config["COMPILER_CXX_RTTI"] == false
-                && shlex::split(&cxx_flags).as_ref() == Some(&flags),
+                && gcc_words(&cxx_flags).as_ref() == Some(&flags),
             "Lite C++ requires the IDF S3 toolchain with exceptions and RTTI disabled"
         );
         cpp_args(&args, dest)?;

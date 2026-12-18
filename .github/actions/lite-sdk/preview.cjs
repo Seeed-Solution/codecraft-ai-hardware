@@ -63,6 +63,15 @@ function diagnose(lab) {
       }
     }
   }
+  const object = join(build, 'esp-idf/main/CMakeFiles/__idf_main.dir/main.c.obj')
+  if (fs.existsSync(object)) {
+    const strings = execFileSync('xtensa-esp-elf-strings', [object], {encoding: 'utf8'})
+    for (const line of strings.split(/\r?\n/)) {
+      if (/^(?:[a-z]:[\\/]|\.|\/IDF)/i.test(line) && /(?:main|epd_hello|IDF_BUILD)/.test(line)) {
+        console.log('Main object path', line.slice(0, 180))
+      }
+    }
+  }
   if (fs.existsSync(join(build, 'build.ninja'))) {
     for (const target of ['epd_hello.elf', 'esp-idf/esp_system/ld/sections.ld']) {
       const cmd = execFileSync('ninja', ['-t', 'commands', '-s', target], {cwd: build, encoding: 'utf8'})

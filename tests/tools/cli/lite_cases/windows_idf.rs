@@ -89,3 +89,23 @@ fn firmware_input_accepts_cmake_drive_spelling_only_within_project() {
         assert!(firmware_relative(root, Path::new(other), true).is_err());
     }
 }
+
+#[test]
+fn gcc_files_keep_quoted_paths_and_drop_only_crlf_line_endings() {
+    use super::lite::headers::gcc_words;
+    let flags = "-mlongcalls\r\n-specs=\"D:/project space/specs/picolibc.specs\"\r\n";
+    assert_eq!(
+        gcc_words(flags).unwrap(),
+        [
+            "-mlongcalls",
+            "-specs=D:/project space/specs/picolibc.specs"
+        ]
+    );
+    assert_eq!(gcc_words(flags), gcc_words(&flags.replace("\r\n", "\n")));
+    assert_eq!(
+        gcc_words("D:/include\\ dir/header.h\r\n").unwrap(),
+        ["D:/include dir/header.h"]
+    );
+    assert_eq!(gcc_words("invalid\rpath").unwrap(), ["invalid\rpath"]);
+    assert!(gcc_words("\"unterminated\r\n").is_none());
+}
