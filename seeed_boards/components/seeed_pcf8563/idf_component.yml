@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+version: 0.1.0
+description: Seeed PCF8563 real-time clock driver for ESP Board Manager

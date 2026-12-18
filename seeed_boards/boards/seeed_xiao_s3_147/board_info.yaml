@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Identity and SoC: devices/xiao-s3-147/targets/target.json.
+board: seeed_xiao_s3_147
+chip: esp32s3
+version: 1.0.0
+description: "Seeed XIAO ESP32-S3 1.47-inch Touch Display"
+manufacturer: "Seeed Studio"
