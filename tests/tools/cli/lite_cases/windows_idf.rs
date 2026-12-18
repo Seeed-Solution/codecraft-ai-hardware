@@ -109,3 +109,23 @@ fn gcc_files_keep_quoted_paths_and_drop_only_crlf_line_endings() {
     assert_eq!(gcc_words("invalid\rpath").unwrap(), ["invalid\rpath"]);
     assert!(gcc_words("\"unterminated\r\n").is_none());
 }
+
+#[test]
+fn cmake_variant_requires_one_exact_value_with_either_native_newline() {
+    use super::verify_cached_variant;
+    for eol in ["\n", "\r\n"] {
+        for ty in ["", ":STRING", ":UNINITIALIZED"] {
+            let cache = format!("# native{eol}CODECRAFT_HARDWARE_VARIANT{ty}=dx{eol}OTHER=1{eol}");
+            verify_cached_variant(&cache, "dx").unwrap();
+            assert!(verify_cached_variant(&cache, "gx").is_err());
+            assert!(verify_cached_variant(&cache.replace("=dx", "=dx "), "dx").is_err());
+            assert!(verify_cached_variant(&cache.repeat(2), "dx").is_err());
+        }
+    }
+    assert!(verify_cached_variant("OTHER=dx\r\n", "dx").is_err());
+    assert!(verify_cached_variant(
+        "CODECRAFT_HARDWARE_VARIANT=dx\r\nCODECRAFT_HARDWARE_VARIANT=gx\n",
+        "dx"
+    )
+    .is_err());
+}

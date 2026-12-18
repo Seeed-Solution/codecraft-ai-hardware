@@ -39,6 +39,10 @@ function test(name, settings) {
 function expected() {
   const cases = run(cli, 'lite', 'candidates').profiles
   assert.equal(cases.length, 33)
+  for (const variant of ['dx', 'gx']) {
+    const indicator = cases.filter(row => row.target === 'esp-idf/sensecap-indicator' && row.variant === variant)
+    assert.deepEqual(indicator.map(row => row.example).sort(), ['button_backlight', 'display_color_bars', 'touch_read'])
+  }
   const profiles = cases.map(row => [row.target.split('/')[1], row.variant, row.example].filter(Boolean).join('--'))
   assert.equal(new Set(profiles).size, 33)
   return {cases, profiles}

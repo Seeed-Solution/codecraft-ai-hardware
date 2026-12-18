@@ -311,6 +311,18 @@ fn settings(text: &str, key: &str) -> Result<Vec<String>> {
         .context("Missing native composition setting")?;
     shlex::split(&body[1]).context("Invalid native setting")
 }
+// CMakeCache.txt uses native newlines. Compare exactly one selection,
+// excluding only the line ending (not spaces or other characters).
+fn verify_cached_variant(cache: &str, expected: &str) -> Result<()> {
+    let key = regex::Regex::new(r"^CODECRAFT_HARDWARE_VARIANT(?::[^=]+)?=(.*)$")?;
+    let mut variants = cache.lines().filter_map(|line| key.captures(line));
+    ensure!(
+        variants.next().is_some_and(|m| &m[1] == expected) && variants.next().is_none(),
+        "Built variant differs from selection"
+    );
+    Ok(())
+}
+
 pub fn verify_composition(
     root: &Path,
     t: &J,
@@ -350,12 +362,7 @@ pub fn verify_composition(
     );
     if let Some(v) = variant {
         let cache = fs::read_to_string(build.join("CMakeCache.txt"))?;
-        let matches: Vec<_> =
-            regex::Regex::new(r"(?m)^CODECRAFT_HARDWARE_VARIANT(?::[^=\n]+)?=([^\n]*)$")?
-                .captures_iter(&cache)
-                .map(|m| m[1].to_owned())
-                .collect();
-        ensure!(matches == [v], "Built variant differs from selection");
+        verify_cached_variant(&cache, v)?;
         let profile = s(&t["variants"][v]["configuration"]["profile"])?;
         let defs = settings(
             &fs::read_to_string(safe(root, profile)?)?,
