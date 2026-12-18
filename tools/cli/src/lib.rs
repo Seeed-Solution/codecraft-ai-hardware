@@ -25,3 +25,15 @@ pub mod maintenance_contracts;
 pub mod maintenance_skills;
 
 pub mod maintenance_reference;
+
+pub mod lite;
+pub mod lite_auth;
+pub mod lite_auto;
+pub mod lite_bundle;
+pub mod lite_candidates;
+pub mod lite_index;
+pub mod lite_kit;
+pub mod lite_metrics;
+pub mod lite_registry;
+pub mod lite_setup;
+pub mod lite_store;

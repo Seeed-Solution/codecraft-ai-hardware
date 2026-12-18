@@ -21,6 +21,15 @@ Skills 负责硬件开发工作流和独立云端客户端。设备事实与原�
 
 必需工作流为 codecraft-development-develop、codecraft-development-setup、codecraft-development-build、codecraft-development-device-test 和 codecraft-development-debug。使用 codecraft-development-ideate 整理应用需求，按需使用 codecraft-development-discover 和 codecraft-development-validate。创作流程编排位于 tools/cli/，仓库审计位于 tools/cli/，原生命令仍由对应 Platform 实现。[可移植工作流](../docs/development/application-workflow.md)及所选 Platform、工作流指南随应用导出并纳入锁文件。
 
+## ESP-IDF Lite 贡献者
+
+使用 [codecraft-development-lite-package](codecraft-development-lite-package/SKILL.md)
+为 macOS arm64 或 Windows x64 制作单板套件、检查离线 ZIP，或暂存并验证
+带签名的分发索引。安装时复制完整的 Skill 目录及其参考资料。制作套件需要
+在各宿主机上使用参考仓库和完整的 ESP-IDF。检查现有套件需要可信且匹配的
+CLI 和套件目录清单摘要。此工作流可选，不随应用导出。签名和发布各自需要
+单独授权。参见 [Lite 分发指南](../docs/development/lite-distribution.md)。
+
 ## reCamera Pro SDK 应用
 
 [codecraft-development-recamera-pysdk](codecraft-development-recamera-pysdk/SKILL.md)

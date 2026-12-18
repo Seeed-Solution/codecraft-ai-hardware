@@ -6,6 +6,11 @@ in Rust. These commands do not invoke Python, Cargo, platform installers or clou
 services. Data is read from `--root` (the current directory by default), not
 compiled into the executable.
 
+For a selected ESP-IDF template, [Lite distribution](lite-distribution.md)
+explains how to use a trusted CLI without a checkout. Only explicitly selected
+registry operations and `new --backend lite` contact the configured mirror.
+Use `--offline` for authenticated cache access. Full creation stays local.
+
 ## Install and update
 
 Download the appropriate executable from the repository's GitHub Release

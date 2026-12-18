@@ -70,11 +70,21 @@ jobs:
           name: codecraft-x86_64-unknown-linux-musl
           path: .codecraft/bin
       - run: chmod +x .codecraft/bin/codecraft
+      - name: Restore ESP-IDF compiler objects
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .codecraft/ccache
+          key: idf-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.toolchain }}-${{ matrix.chip }}-${{ matrix.device }}-${{ hashFiles(format('devices/{0}/targets/**', matrix.device), 'platforms/esp-idf/components/**', 'platforms/esp-idf/cmake/**', 'platforms/esp-idf/native.rs') }}
+          restore-keys: |
+            idf-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.toolchain }}-${{ matrix.chip }}-${{ matrix.device }}-
+            idf-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.toolchain }}-${{ matrix.chip }}-
       - uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: v${{ matrix.toolchain }}
           target: ${{ matrix.chip }}
-          command: .codecraft/bin/codecraft validate --target ${{ matrix.id }} --projects
+          command: >-
+            CCACHE_DIR="$PWD/.codecraft/ccache" CCACHE_MAXSIZE=256M CCACHE_UMASK=0022
+            CCACHE_COMPILERCHECK=content .codecraft/bin/codecraft validate --target ${{ matrix.id }} --projects
 
   linux:
     needs: [contracts, cli]

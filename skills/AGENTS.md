@@ -14,6 +14,14 @@ Creator orchestration belongs in tools/cli/, repository audits in tools/cli/,
 and package maintenance in tools/skill_packages/. None is an installable Skill or
 a client dependency.
 
+Maintain the [Lite packaging workflow](codecraft-development-lite-package/SKILL.md)
+as a contributor Skill. Keep its references and Agent metadata together.
+The eight application context tasks and exported guidance remain defined
+by the CLI catalog and tools/application/resource.json. Keep the packaging
+workflow outside those application inputs and cloud contract inventories.
+Follow [Lite distribution](../docs/development/lite-distribution.md) for
+kit, registry and release checks.
+
 Each cloud client owns contract.json, SKILL.md, API references and package-local
 runtime code. Stable semantics, service policy and API versions remain distinct.
 Policy constraints may only narrow the semantic schema; defaults require explicit

@@ -8,6 +8,32 @@ CodeCraft AI Hardware 汇集设备知识、原生板级支持包（BSP）、示�
 
 [选择示例](#选择一个起点) · [快速开始](#快速开始) · [设备目录](devices/AGENTS.md) · [Agent Skills](skills/README.zh_CN.md) · [文档](docs/README.zh_CN.md) · [English](README.md)
 
+## 从一块板和一个想法开始
+
+把仓库链接、设备和想法告诉编程 Agent。内测时请保留链接中的分支路径。例如，可以直接发送以下请求。
+
+```text
+请下载 https://github.com/Links17/codecraft-ai-hardware/tree/feat/v0.5/upstream-cli-release 中的开发资源。
+阅读 README.md 和 AGENTS.md，自行准备开发环境并安装所需技能。
+我使用的是 SenseCAP Watcher，想做一个桌面天气展示。
+在执行前，请结合硬件能力帮我完善需求计划。
+将应用项目纳入 Git 版本管理，使用功能分支开发。
+```
+
+**Agent** 必须先读 [AGENTS.md](AGENTS.md)，在安装 CLI 或 SDK 前执行
+[首次使用指引](docs/development/agent-client-setup.md#first-run-from-a-repository-link)。
+在 Apple 芯片的 Mac 上开发匹配的 ESP32-S3 项目时，Agent 可以从
+[Mac Lite 内测版 2](https://github.com/Links17/codecraft-ai-hardware/releases/tag/lite-macos-arm64-preview.2) 选择**一个**开发包，
+[校验哈希](docs/development/agent-client-setup.md#prepare-the-mac-preview)后运行随包 CLI。
+无需配置下载源或安装完整 ESP-IDF。
+
+- [Sticky 显示包（33.76 MiB）](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) 仅适用于 reTerminal Sticky 的 `epd_hello`。
+- [多设备包（62.43 MiB）](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip) 覆盖 8 款设备的 33 个配置，包括 Watcher 和 Sticky 的其他示例。
+
+**需要可烧录的出厂镜像？** 告诉 Agent 设备型号和交付目标即可。
+匹配的配置支持离线安装并生成 `firmware.bin` 和 `manifest.json`，不会写入设备。
+如果需要实时天气，请先明确数据来源再选择显示配置。
+
 ## 你可以做什么
 
 - **先了解板卡。** 修改固件前，找到设备参考资料、原生接口、工具链要求和已知限制。
@@ -34,7 +60,26 @@ CodeCraft AI Hardware 汇集设备知识、原生板级支持包（BSP）、示�
 指南提供适用于新应用和已有项目的统一请求模板，也可通过客户端的原生 Skill
 或项目规则进入同一工作流。客户端体验测试留给用户。
 
-### 1. 获取仓库并选择板卡
+### 可选的 ESP-IDF Lite 签名源
+
+如果已有匹配的可信 CLI，并将[可信源配置](docs/development/lite-distribution.md#configure-trust)保存为 `trust.json`，即可直接构建列表中的示例，无需安装 ESP-IDF 或克隆仓库。以 Watcher 为例，先确认列表中有 `touch_read`，再创建项目。创建时仅获取选中的模板和所需 SDK 归档，已校验的缓存文件会直接复用。
+
+```sh
+codecraft lite registry list --config trust.json --target esp-idf/sensecap-watcher
+codecraft new --backend lite --lite-config trust.json --target esp-idf/sensecap-watcher --example touch_read --output projects/watcher-touch
+codecraft build-project projects/watcher-touch
+```
+
+Lite 目前处于实验阶段。使用当前 CLI 和匹配的配置时，请保留 `main/main.c`，可在同目录下增加 C 源文件和头文件。
+编译 `.cpp` 需要启用 C++ 的配置包。如果所选配置包含硬件变体，请在 `new` 时传入精确的 `--variant`。
+详见 [Lite 支持范围](docs/development/application-workflow.md#esp-idf-lite)及 [Lite 打包 Skill](skills/codecraft-development-lite-package/SKILL.md)。
+需要修改模板的配置、BSP 或组件依赖时，请按下面的 Full 流程操作。
+
+在 Apple Silicon Mac 上，已有的 reTerminal Sticky C 项目可以试用
+[Lite 本地源码构建](docs/development/lite-source.md)，自动选择已签名的依赖组合并编译项目自己的源码和 BSP。
+需要匹配的开发版 CLI、本地组件仓库和可信公钥。内测版 2 的 ZIP 包不包含此流程。
+
+### 1. 使用 Full 开发时获取仓库并选择板卡
 
 准备 Git 和独立的 CodeCraft CLI。克隆后用 `sh tools/cli/install.sh` 安装最新正式版 Release 二进制（Windows：`tools/cli/install.ps1`）。仅在本地开发 CLI 时使用 `--from-source`（Windows：`-FromSource`）。下载的二进制无需 Python 或 Rust。参见[安装与更新策略](docs/development/rust-cli.md)。
 

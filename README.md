@@ -8,6 +8,35 @@ CodeCraft AI Hardware brings together device knowledge, native board support pac
 
 [Choose an example](#choose-a-starting-example) · [Quick start](#quick-start) · [Devices](devices/AGENTS.md) · [Agent Skills](skills/README.md) · [Documentation](docs/README.md) · [简体中文](README.zh_CN.md)
 
+## Start with a board and an idea
+
+Give your coding agent the repository link, board and goal. For this preview,
+keep the branch in the URL. For example, send the following request.
+
+```text
+Get the resources from https://github.com/Links17/codecraft-ai-hardware/tree/feat/v0.5/upstream-cli-release
+Read README.md and AGENTS.md, prepare the environment and install the required Skills.
+I have a SenseCAP Watcher and want a desktop weather display.
+Help me refine the requirements against the hardware before implementation.
+Track the application in Git and use a feature branch.
+```
+
+**Agents** must read [AGENTS.md](AGENTS.md) and follow the
+[first-run guide](docs/development/agent-client-setup.md#first-run-from-a-repository-link)
+before installing a CLI or SDK. For compatible ESP32-S3 projects on Apple
+Silicon, the agent can download **one** [Mac Lite Preview 2](https://github.com/Links17/codecraft-ai-hardware/releases/tag/lite-macos-arm64-preview.2)
+kit and [verify its hashes](docs/development/agent-client-setup.md#prepare-the-mac-preview)
+before running the bundled CLI. No registry configuration or full ESP-IDF
+installation is needed.
+
+- [Sticky display ZIP (33.76 MiB)](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) for reTerminal Sticky `epd_hello` only.
+- [Multi-device ZIP (62.43 MiB)](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip) for 33 profiles across 8 devices, including Watcher and the other Sticky examples.
+
+**Need a flashable factory image?** Tell your agent the board and the
+desired output. Matching profiles support offline setup and generation of
+`firmware.bin` and `manifest.json`. This leaves the device untouched. For
+live weather, plan the data source before choosing a display profile.
+
 ## What you can do
 
 - **Start with board context.** Find device references, native interfaces, toolchain requirements and known limitations before changing firmware.
@@ -34,7 +63,31 @@ Start with the [shared agent setup guide](docs/development/agent-client-setup.md
 It provides one reusable request for new and existing applications, with optional
 native Skill or project-rule entry. Client experience testing is left to users.
 
-### 1. Get the repository and select your board
+### Optional signed ESP-IDF Lite registry
+
+If you have a trusted matching CLI and a [registry configuration](docs/development/lite-distribution.md#configure-trust) saved as `trust.json`, you can build a listed example without installing ESP-IDF or cloning the repository. For Watcher, check that the list includes `touch_read` before creating the project. Creation fetches the selected template and required SDK archives, reusing verified cached files.
+
+```sh
+codecraft lite registry list --config trust.json --target esp-idf/sensecap-watcher
+codecraft new --backend lite --lite-config trust.json --target esp-idf/sensecap-watcher --example touch_read --output projects/watcher-touch
+codecraft build-project projects/watcher-touch
+```
+
+Lite is experimental. With the current CLI and matching profile, keep
+`main/main.c` and add C files and headers beside it. Compiling `.cpp` requires
+a C++ enabled profile. Pass the exact `--variant` to `new` for a variant
+profile. See the [Lite scope](docs/development/application-workflow.md#esp-idf-lite)
+and [Lite packaging Skill](skills/codecraft-development-lite-package/SKILL.md).
+For template changes to configuration, BSP or component dependencies, use
+Full below.
+
+For an existing reTerminal Sticky C project on Apple Silicon, the experimental
+[local Lite source build](docs/development/lite-source.md) can select a signed
+dependency set and compile the application's own sources and BSP. It requires a
+matching development CLI, local registry and trusted public key. The Preview 2
+ZIPs lack this workflow.
+
+### 1. Get the repository and select your board for Full development
 
 Have Git and the standalone CodeCraft CLI available. Install the latest stable Release binary after cloning with `sh tools/cli/install.sh` (Windows: `tools/cli/install.ps1`). Use `--from-source` (`-FromSource` on Windows) only for local CLI development. Downloaded binaries require neither Python nor Rust. See [installation and updates](docs/development/rust-cli.md).
 

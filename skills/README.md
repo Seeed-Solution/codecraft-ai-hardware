@@ -31,6 +31,17 @@ creator orchestration lives in tools/cli/; repository audits live in tools/cli/.
 Platform. The [portable workflow](../docs/development/application-workflow.md)
 and selected Platform/workflow guidance are exported and locked with applications.
 
+## ESP-IDF Lite contributors
+
+Use [codecraft-development-lite-package](codecraft-development-lite-package/SKILL.md)
+to produce a kit for one board, check an offline ZIP or stage and verify a
+signed registry for macOS arm64 or Windows x64. Copy the complete Skill
+directory with its references. Production uses the reference checkout and
+full ESP-IDF on each host. Checking an existing kit needs a trusted matching
+CLI and catalog digest. This optional workflow stays outside application
+exports. Signing and publication each require separate authorization.
+See [Lite distribution](../docs/development/lite-distribution.md).
+
 ## reCamera Pro SDK applications
 
 Use [codecraft-development-recamera-pysdk](codecraft-development-recamera-pysdk/SKILL.md)

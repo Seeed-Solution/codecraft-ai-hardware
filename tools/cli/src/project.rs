@@ -6,6 +6,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    time::Instant,
 };
 pub fn cli_identity() -> Result<J> {
     Ok(json!({"contract":CONTRACT,"version":VERSION,"sha256":digest(&std::env::current_exe()?)?}))
@@ -121,7 +122,12 @@ fn rules(p: &J, existing: &str) -> Result<String> {
         Ok(format!("{}\n\n{body}\n\nRead docs/development/application-workflow.md and the selected Device entry. Builds never flash. Device writes require explicit authorization and an identified device. Preserve sourced hardware facts and custom rules.\n",if existing.trim().is_empty(){"# Application context"}else{existing.trim_end()}))
     }
 }
-fn destination(root: &Path, out: &Path) -> Result<PathBuf> {
+pub(crate) fn destination(root: &Path, out: &Path) -> Result<PathBuf> {
+    // Registry consumers can run from any directory without a checkout.
+    // Retain repository and project boundaries even with a different --root.
+    destination_checked(root, out, true)
+}
+fn destination_checked(root: &Path, out: &Path, standalone: bool) -> Result<PathBuf> {
     let out = if out.is_absolute() {
         out.to_owned()
     } else {
@@ -141,7 +147,29 @@ fn destination(root: &Path, out: &Path) -> Result<PathBuf> {
         ancestor = ancestor.parent().context("Missing output ancestor")?;
     }
     let resolved = ancestor.canonicalize()?.join(out.strip_prefix(ancestor)?);
-    let root = root.canonicalize()?;
+    let mut root = root.canonicalize()?;
+    if standalone {
+        let repo = |p: &Path| {
+            p.join("devices/AGENTS.md").is_file()
+                && p.join("tools/application/resource.json").is_file()
+        };
+        let mut owner = None;
+        for p in resolved.ancestors().skip(1).chain(out.ancestors().skip(1)) {
+            ensure!(
+                !p.join("codecraft.lock").is_file(),
+                "Cannot nest a Lite project inside an application"
+            );
+            if repo(p) {
+                owner = Some(p.canonicalize()?);
+                break;
+            }
+        }
+        match owner {
+            Some(path) => root = path,
+            None if !repo(&root) => return Ok(resolved),
+            None => {}
+        }
+    }
     if resolved.starts_with(&root) {
         ensure!(
             resolved.starts_with(root.join("projects")) && resolved != root.join("projects"),
@@ -175,7 +203,7 @@ pub fn create(
     let target = c.selected(tid, Some(ex), variant)?;
     let mut graph = c.graph(&target)?;
     crate::skills::add_selections(&mut graph, &skills)?;
-    let out = destination(&c.root, out)?;
+    let out = destination_checked(&c.root, out, false)?;
     fs::create_dir_all(out.parent().unwrap())?;
     fs::create_dir(&out)?;
     let result = (|| -> Result<J> {
@@ -192,8 +220,8 @@ pub fn create(
         }
         write(&out.join("project.yaml"), &p)?;
         fs::write(out.join("AGENTS.md"), rules(&p, "")?)?;
-        fs::write(out.join("README.md"),format!("[简体中文](README.zh_CN.md)\n\n# {}: {ex}\n\nUse CodeCraft CLI {VERSION} (contract {CONTRACT}). The project contains no CodeCraft Python runtime or Rust sources.\n\n`codecraft verify-project .` checks sources without installing tools. Before the first build, activate the declared platform toolchain and run `codecraft lock-project . --toolchain`, then `codecraft build-project .`. After reviewing application edits, use `codecraft lock-project .`. Builds never flash.\n\nCLI updates are independent of project/source updates. The original import provenance remains in codecraft.lock. Hardware revision and physical compatibility remain unknown unless independently verified.\n",s(&target["device"])?))?;
-        fs::write(out.join("README.zh_CN.md"),format!("[English](README.md)\n\n# {}: {ex}\n\n使用 CodeCraft CLI {VERSION}（契约 {CONTRACT}）。项目不包含 CodeCraft Python 运行时或 Rust 源码。\n\n`codecraft verify-project .` 检查源码，不安装工具。首次构建前，激活声明的平台工具链并运行 `codecraft lock-project . --toolchain`，然后运行 `codecraft build-project .`。审查应用修改后运行 `codecraft lock-project .`。构建不会烧录。\n\nCLI 更新与项目及源码更新独立。codecraft.lock 保留最初导入来源。硬件修订和实体兼容性在独立验证前保持未知。\n",s(&target["device"])?))?;
+        fs::write(out.join("README.md"),format!("[简体中文](README.zh_CN.md)\n\n# {}: {ex}\n\nUse CodeCraft CLI {VERSION} (contract {CONTRACT}). The project contains no CodeCraft Python runtime or Rust sources.\n\n`codecraft verify-project .` checks sources without installing tools. For a project created with `--backend lite`, run `codecraft build-project .` directly. For Full, activate the declared platform toolchain and run `codecraft lock-project . --toolchain` before the first `codecraft build-project .`. After reviewing application edits, use `codecraft lock-project .`. Builds never flash.\n\nCLI updates are independent of project/source updates. The original import provenance remains in codecraft.lock. Hardware revision and physical compatibility remain unknown unless independently verified.\n",s(&target["device"])?))?;
+        fs::write(out.join("README.zh_CN.md"),format!("[English](README.md)\n\n# {}: {ex}\n\n使用 CodeCraft CLI {VERSION}（契约 {CONTRACT}）。项目不包含 CodeCraft Python 运行时或 Rust 源码。\n\n`codecraft verify-project .` 检查源码，不安装工具。通过 `--backend lite` 创建的项目可直接运行 `codecraft build-project .`。Full 项目首次运行 `codecraft build-project .` 前，先激活声明的平台工具链并运行 `codecraft lock-project . --toolchain`。审查应用修改后运行 `codecraft lock-project .`。构建不会烧录。\n\nCLI 更新与项目及源码更新独立。codecraft.lock 保留最初导入来源。硬件修订和实体兼容性在独立验证前保持未知。\n",s(&target["device"])?))?;
         fs::write(out.join(".gitignore"),".codecraft/\n.codegraph/\n__pycache__/\nmanaged_components/\nbuild/\nsdkconfig\nsdkconfig.old\n")?;
         let origin = json!({"repository_commit":output(Command::new("git").arg("-C").arg(&c.root).args(["rev-parse","HEAD"])).unwrap_or("unknown".into()),"repository_dirty":output(Command::new("git").arg("-C").arg(&c.root).args(["status","--porcelain"])).map(|v|!v.is_empty()).unwrap_or(true),"target":tid,"example":ex,"variant":p.get("variant"),"target_source_digest":c.graph(c.target(tid)?)?.fingerprint(),"import_graph":graph.snapshot(),"import_digest":graph.fingerprint(),"cli":cli_identity()?});
         let lock = relock(&out, Some(origin), false)?;
@@ -296,11 +324,19 @@ pub fn verify(root: &Path) -> Result<J> {
     )
 }
 pub fn build(root: &Path) -> Result<J> {
+    let started = Instant::now();
     let root = root.canonicalize()?;
     ensure!(
         root.join("project.yaml").is_file(),
         "Not an application root"
     );
+    // Only a reviewed Lite binding selects offline compilation. A source-only
+    // relock preserves it, while an explicit native probe selects the full SDK.
+    if let Ok(lock) = read(&root.join("codecraft.lock")) {
+        if lock["resolved_toolchain"]["backend"] == "lite" {
+            return crate::lite::build_bound(&root, &lock);
+        }
+    }
     // A failed new attempt must invalidate previous successful image receipts,
     // including failures before native dispatch (source/CLI/toolchain drift).
     write(
@@ -325,17 +361,29 @@ pub fn build(root: &Path) -> Result<J> {
         "CLI changed; review and relock the project before building"
     );
     let adapter = platform::adapter(s(&t["platform"])?)?;
+    let project_check_ms = started.elapsed().as_millis();
+    let probe_started = Instant::now();
     let tc = adapter.probe(&root, t)?;
+    let toolchain_probe_ms = probe_started.elapsed().as_millis();
+    let firmware_started = Instant::now();
     let rows = if tc["status"] != "passed" || tc != lock["resolved_toolchain"] {
         vec![
             json!({"name":p["target"],"status":"not_run","reason":"Activate the declared toolchain and run codecraft lock-project . --toolchain","actual_toolchain":tc}),
         ]
     } else {
-        crate::firmware::build(&c, t)?
+        crate::firmware::build_with_toolchain(&c, t, Some(&tc))?
     };
+    let firmware_build_ms = firmware_started.elapsed().as_millis();
+    let final_check_started = Instant::now();
     let after = verify(&root)?;
     ensure!(after["status"] == "passed", "Sources changed during build");
-    let payload = json!({"schema_version":2,"target":p["target"],"operation":"build","source_digest":c.graph(t)?.fingerprint(),"project_source_digest":report["source_digest"],"resolved_toolchain":tc,"ok":rows.iter().all(|r|r["status"]=="passed"),"results":rows,"device_verification":"not_run"});
+    let source_digest = c.graph(t)?.fingerprint();
+    let timings = json!({
+        "project_check": project_check_ms, "toolchain_probe": toolchain_probe_ms,
+        "firmware_build": firmware_build_ms, "final_project_check": final_check_started.elapsed().as_millis(),
+        "total": started.elapsed().as_millis()
+    });
+    let payload = json!({"schema_version":2,"target":p["target"],"operation":"build","source_digest":source_digest,"project_source_digest":report["source_digest"],"resolved_toolchain":tc,"ok":rows.iter().all(|r|r["status"]=="passed"),"results":rows,"timings_ms":timings,"device_verification":"not_run"});
     write(&root.join(".codecraft/build-receipt.json"), &payload)?;
     Ok(payload)
 }

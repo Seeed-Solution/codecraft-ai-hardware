@@ -7,15 +7,27 @@ and provenance. Cloud Capabilities are unchanged.
 
 ## Scope
 
-The first delivery supports unsigned, unencrypted ESP-IDF factory BIN images.
+CodeCraft supports unsigned, unencrypted ESP-IDF factory BIN images.
 Addresses and Flash settings come from native build metadata, with partition
 and chip checks. Source packaging retains its existing meaning. Merge never
 builds, flashes, uploads or changes a project lock.
 
 Arduino image support, other output formats, signed/encrypted images and OTA
 packages are separate follow-up work. Linux MCU image merging is unsupported.
-Unsupported operations must return `not_supported`; missing tools return
-`not_run`. Neither status is success.
+Report any skipped or unsupported operation separately from successful
+delivery. A layout, integrity or provenance error blocks the image.
+
+| Build selection | Inputs and tools for delivery |
+| --- | --- |
+| Full | Keep the matching ESP-IDF environment active. The producer's native tools interpret the bootloader, partition table and flasher settings. |
+| Lite | Use the matching updated CLI and the installed ESP32-S3 profile. The CLI reads the captured bootloader, partition table and native flasher settings and combines them with the current project application BIN. Plan, merge and verification run offline without Python, ESP-IDF or esptool on the consumer. |
+
+Lite supports one factory app partition and three image inputs. The captured
+partition table must have a valid MD5, and the chip, flash parameters,
+segment bounds and factory offset must match. Extra image inputs, encrypted
+partitions and signed images fall outside this path. An incompatible profile
+or stale receipt stops delivery. Do not mix artifacts from different
+profiles or retry a trust failure through Full.
 
 ## Implementation TODO
 
@@ -64,7 +76,34 @@ and [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptoo
 
 ## Commands
 
-Keep the Target's declared ESP-IDF environment activated. Repository builds:
+### Build and deliver a project in one command
+
+Use this checkout's CLI and a compatible locked project. The published
+`lite-macos-arm64-preview.1` kit predates Lite factory delivery. Keep older
+kits paired with their original executable. For a new kit follow
+[offline setup](application-workflow.md#install-from-a-kit-without-compiling)
+before attempting a build. Check `codecraft build-project --help` for
+`--firmware`.
+
+Run from the application directory after reviewing and locking any changes.
+The output directory must be new.
+
+```sh
+codecraft build-project . --firmware factory --output .codecraft/factory
+codecraft firmware verify .codecraft/factory
+```
+
+Omit `--output` to let CodeCraft choose a fresh path under `.codecraft/`.
+Require exit code zero, a passing build result and
+`data.firmware.status` equal to `passed`. Use `data.firmware.path` for the
+bundle and `data.firmware.sha256` for the complete BIN. A Lite build's
+`data.bin` and `data.image.sha256` identify the application on its own.
+Check `manifest.json` for the factory write range, chip, settings and
+regions. Padding can overwrite NVS and PHY partitions.
+
+### Plan, merge and verify individually
+
+For a Full reference example, activate the Target's declared ESP-IDF environment.
 
 ```sh
 codecraft validate --target esp-idf/sensecap-watcher --example battery_status
@@ -77,23 +116,26 @@ For Indicator, pass --variant dx or --variant gx during build and planning.
 Omitting the variant during planning selects the Target's declared build
 default; it does not identify the physical panel.
 
-An exported application uses `codecraft build-project .`, followed
+An exported application with Full or installed Lite uses `codecraft build-project .`, followed
 by `codecraft firmware plan --project . --output .codecraft/plan.json`.
-The merge and verify commands are identical. Plans and release directories
-must be new paths. In-tree releases belong under .codecraft/ so they cannot
-enter source locks or source packages.
+The merge and verify commands are identical. Use new paths for the plan file
+and release directory. Inside the project both must be under `.codecraft/`
+to keep them out of source locks and source packages.
 
-The release contains firmware.bin and manifest.json. The directory is reserved
-exclusively, validated bytes are linked into it, and the manifest is published
-last as the completion marker. Existing outputs are never replaced; failed
-publication removes only files created by that attempt. Hashes detect drift
-and corruption; unsigned manifests do not establish authenticity.
+The release contains firmware.bin and manifest.json. The CLI stages and
+verifies both files in a private sibling directory before publishing it
+exclusively at the requested path. Existing outputs are never replaced.
+Hashes detect drift and corruption. Unsigned manifests cannot establish
+authenticity.
 
-Verification is offline (no network/device access) and requires the native
-ESP-IDF/esptool installation. It does not need the original source tree or
-build directory, and does not require old source hashes to match current code.
-The CLI still needs a catalog containing the release's Target. Plan and merge
-require the original current build and matching recorded tools.
+Verification uses the release manifest and image without network or device
+access. Full bundles require the native ESP-IDF/esptool installation.
+Use a catalog containing the release's Target, example and variant.
+From an unrelated directory, supply the catalog explicitly with
+`codecraft firmware verify --root "$APP" "$BUNDLE"`. Verification checks
+the artifact's integrity and layout. Plan and merge additionally require
+the current build, matching source lock, recorded tools and inputs. A
+direct replay with an unbound package does not install a Lite project.
 
 Configured capacity is checked against known Device Flash limits. If the
 physical capacity is unresolved, the manifest preserves physical_flash.status
@@ -107,6 +149,13 @@ Confirm that its operation has stopped before removing that exact lock directory
 a retry never removes another operation's lock automatically.
 
 ## Verified software scope
+
+The following historical Full results do not qualify the Lite path. For
+Lite acceptance, compare each delivered segment and the entire factory BIN
+against the producer's native merger using the **same** bootloader, table,
+application and settings. Repeat after an edit and after a cache hit. Test
+altered inputs and stale attempts, then verify a clean bundle with only
+the consumer CLI and matching catalog. Report actual host and profile coverage.
 
 The 2026-11-18 local validation covers the following source-bound builds and
 clean exported projects. Target links point to retained build evidence.

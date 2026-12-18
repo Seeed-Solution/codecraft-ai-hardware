@@ -1,7 +1,10 @@
-//! ESP-IDF image codecs stay in the activated SDK; orchestration/receipts are Rust.
+//! Full images use the activated SDK. Lite replays a verified, restricted layout in Rust.
 //! Format source: esptool 5 bin_image.py/cmds.py and SDK gen_esp32part.py.
+#[path = "lite_factory.rs"]
+mod lite_factory;
 use crate::util::*;
 use anyhow::{ensure, Context, Result};
+pub use lite_factory::layout as lite_layout;
 use serde_json::json;
 use std::{
     io::Write,
@@ -106,6 +109,51 @@ fn record(root: &Path, path: &Path) -> Result<J> {
     );
     Ok(json!({"path":relative.to_string_lossy(),"size":size,"sha256":digest(&safe)?}))
 }
+fn flash_capacity(settings: &J, device: &J) -> Result<(u64, J)> {
+    let capacity = s(&settings["flash_size"])?
+        .strip_suffix("MB")
+        .ok_or_else(|| anyhow::anyhow!("Explicit flash capacity required"))?
+        .parse::<u64>()?
+        .checked_mul(1024 * 1024)
+        .context("Flash capacity overflow")?;
+    ensure!(
+        capacity > 0 && capacity <= 256 * 1024 * 1024,
+        "Invalid Flash capacity"
+    );
+    let fact = &device["facts"]["flash"];
+    let physical = if fact["status"] == "unknown" {
+        json!({"status":"unknown","reason":"Physical Flash capacity is unresolved"})
+    } else {
+        ensure!(fact["unit"] == "MB", "Unsupported Flash fact unit");
+        let limit = fact["value"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("Invalid Flash fact"))?
+            .checked_mul(1024 * 1024)
+            .context("Device flash capacity overflow")?;
+        ensure!(
+            capacity <= limit,
+            "Configured Flash exceeds sourced Device capacity"
+        );
+        json!({"status":fact["status"],"bytes":limit,"source":fact["source"]})
+    };
+    Ok((capacity, physical))
+}
+fn check_config(root: &Path, t: &J, ex: &str, app: &[u8]) -> Result<()> {
+    let embedded = super::config_schema::from_image(app)?
+        .context("Application configuration component missing from compiled image")?;
+    let schema = read(
+        &safe(root, s(&t["path"])?)?
+            .join("examples")
+            .join(ex)
+            .join("app-config.json"),
+    )?;
+    ensure!(
+        embedded["app_config_sha256"] == identity(&schema)
+            && embedded["flash_baud_rate"] == t["firmware"]["flash_baud_rate"],
+        "Compiled application configuration differs from source"
+    );
+    Ok(())
+}
 pub fn layout(root: &Path, t: &J, device: &J, ex: &str, variant: Option<&str>) -> Result<J> {
     let mut build = root
         .join(".codecraft/builds")
@@ -147,32 +195,7 @@ pub fn layout(root: &Path, t: &J, device: &J, ex: &str, variant: Option<&str>) -
             "Native Flash settings differ"
         );
     }
-    let capacity = s(&settings["flash_size"])?
-        .strip_suffix("MB")
-        .ok_or_else(|| anyhow::anyhow!("Explicit flash capacity required"))?
-        .parse::<u64>()?
-        * 1024
-        * 1024;
-    ensure!(
-        capacity > 0 && capacity <= 256 * 1024 * 1024,
-        "Invalid Flash capacity"
-    );
-    let fact = &device["facts"]["flash"];
-    let physical = if fact["status"] == "unknown" {
-        json!({"status":"unknown","reason":"Physical Flash capacity is unresolved"})
-    } else {
-        ensure!(fact["unit"] == "MB", "Unsupported Flash fact unit");
-        let limit = fact["value"]
-            .as_u64()
-            .ok_or_else(|| anyhow::anyhow!("Invalid Flash fact"))?
-            * 1024
-            * 1024;
-        ensure!(
-            capacity <= limit,
-            "Configured Flash exceeds sourced Device capacity"
-        );
-        json!({"status":fact["status"],"bytes":limit,"source":fact["source"]})
-    };
+    let (capacity, physical) = flash_capacity(settings, device)?;
     let files = obj(&meta["flash_files"])?;
     let mut roles = std::collections::BTreeMap::new();
     for role in ["bootloader", "partition-table", "app"] {
@@ -229,20 +252,7 @@ pub fn layout(root: &Path, t: &J, device: &J, ex: &str, variant: Option<&str>) -
         .iter()
         .find(|seg| seg["role"] == "app")
         .context("Missing app image")?;
-    let embedded =
-        super::config_schema::from_image(&std::fs::read(safe(root, s(&app["path"])?)?)?)?
-            .context("Application configuration component missing from compiled image")?;
-    let schema = read(
-        &safe(root, s(&t["path"])?)?
-            .join("examples")
-            .join(ex)
-            .join("app-config.json"),
-    )?;
-    ensure!(
-        embedded["app_config_sha256"] == identity(&schema)
-            && embedded["flash_baud_rate"] == t["firmware"]["flash_baud_rate"],
-        "Compiled application configuration differs from source"
-    );
+    check_config(root, t, ex, &std::fs::read(safe(root, s(&app["path"])?)?)?)?;
     let mut metadata = vec![];
     for name in [
         "flasher_args.json",
@@ -359,6 +369,9 @@ pub fn merge(root: &Path, layout: &J, stage: &Path) -> Result<J> {
             ensure!(current[k] == r[k], "Firmware input changed");
         }
     }
+    if layout["tools"]["backend"] == "lite" {
+        return lite_factory::merge(root, layout, stage);
+    }
     let mut output = sdk(
         &json!({"operation":"merge","chip":layout["chip"],"root":root,"layout":layout,"output":stage.join("firmware.bin")}),
     )?;
@@ -391,6 +404,15 @@ pub fn verify(bundle: &Path, manifest: &J) -> Result<J> {
         std::fs::read_dir(bundle)?.count() == 2,
         "Unexpected release files"
     );
+    let expected = d["write_range"]["end"]
+        .as_u64()
+        .context("Missing image end")?
+        .checked_sub(d["base_address"].as_u64().context("Missing image base")?)
+        .context("Invalid image bounds")?;
+    ensure!(
+        image.is_file() && image.metadata()?.len() == expected,
+        "Image range mismatch"
+    );
     let bytes = std::fs::read(image)?;
     ensure!(
         Some(bytes.len() as u64) == manifest["image"]["size"].as_u64()
@@ -402,6 +424,10 @@ pub fn verify(bundle: &Path, manifest: &J) -> Result<J> {
         bytes.len() as u64 == d["write_range"]["end"].as_u64().unwrap() - base,
         "Image range mismatch"
     );
+    let lite = d["tools"]["backend"] == "lite" || manifest["backend"] == "lite";
+    if lite {
+        lite_factory::verify(manifest)?;
+    }
     let regions = arr(&manifest["regions"])?;
     let segments = arr(&d["segments"])?;
     ensure!(regions.len() == segments.len(), "Region coverage mismatch");
@@ -420,14 +446,24 @@ pub fn verify(bundle: &Path, manifest: &J) -> Result<J> {
             hash(&bytes[start..end]) == s(&r["sha256"])?,
             "Region hash mismatch"
         );
-        if r["role"] != "bootloader" {
+        if lite || r["role"] != "bootloader" {
             ensure!(r["sha256"] == segment["sha256"], "Input hash mismatch");
+        }
+        if lite {
+            lite_factory::validate_region(d, segment, &bytes[start..end])?;
         }
         if r["role"] == "app" {
             let embedded = super::config_schema::from_image(&bytes[start..end])?;
+            ensure!(
+                !lite || embedded.is_some(),
+                "Application configuration missing from release"
+            );
             super::config_schema::verify_metadata(embedded.as_ref(), manifest)?;
         }
         cursor = end;
+    }
+    if lite {
+        return Ok(json!({"status":"passed"}));
     }
     sdk(
         &json!({"operation":"verify","chip":d["chip"],"layout":d,"image":bundle.join("firmware.bin")}),

@@ -97,8 +97,7 @@ impl Adapter for Arduino {
             Err(e) => json!({"status":"not_run","reason":e.to_string()}),
         })
     }
-    fn build(&self, root: &Path, t: &J) -> Result<Vec<J>> {
-        let actual = self.probe(root, t)?;
+    fn build_probed(&self, root: &Path, t: &J, actual: &J) -> Result<Vec<J>> {
         let mut rows = vec![];
         for ex in strings(&t["examples"])? {
             let name = format!("{}/{ex}", s(&t["id"])?);
@@ -134,7 +133,7 @@ impl Adapter for Arduino {
                     .to_string_lossy()
                     .into(),
             );
-            rows.push(command(root, &name, &args, &actual)?);
+            rows.push(command(root, &name, &args, actual)?);
         }
         Ok(rows)
     }

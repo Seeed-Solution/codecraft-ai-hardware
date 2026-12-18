@@ -1,0 +1,340 @@
+name: ESP-IDF Lite release candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [macos-test, candidate, signed-draft]
+        default: macos-test
+        required: true
+      channel:
+        type: string
+        default: preview
+        required: true
+      generation:
+        type: string
+        default: "1"
+        description: Positive generation, identical on both release dispatches
+        required: true
+      macos_limits:
+        type: string
+        description: Optional for macos-test. Required for candidate. JSON with archive_bytes, delta_bytes, new_ms, build_ms, unchanged_ms, edit_ms
+      windows_limits:
+        type: string
+        description: Candidate only. JSON with archive_bytes, delta_bytes, new_ms, build_ms, unchanged_ms, edit_ms
+      candidate_run:
+        type: string
+        description: Draft only. Successful candidate run ID on this protected main commit
+      macos_review:
+        type: string
+        description: Draft only. Reviewed SHA256SUMS digest and detached signature hex separated by a colon
+      windows_review:
+        type: string
+        description: Draft only. Reviewed SHA256SUMS digest and detached signature hex separated by a colon
+
+permissions:
+  contents: read
+
+env:
+  CODECRAFT_LITE_RELEASE_CHANNEL: ${{ inputs.channel }}
+  CODECRAFT_LITE_RELEASE_GENERATION: ${{ inputs.generation }}
+  RUSTUP_TOOLCHAIN: '1.89.0'
+  IDF_REVISION: 7101770dc6db2667b3c477cc31365dd1acd6db4e
+
+jobs:
+  candidate:
+    if: inputs.phase == 'candidate' || inputs.phase == 'macos-test'
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(inputs.phase == 'macos-test' && '["aarch64-macos"]' || '["aarch64-macos","x86_64-windows"]') }}
+    runs-on: ${{ matrix.host == 'aarch64-macos' && 'macos-15' || 'windows-2022' }}
+    timeout-minutes: 330
+    env:
+      CCACHE_DISABLE: '1'
+      CODECRAFT_LITE_TARGET: all
+      LIMITS: ${{ inputs[matrix.host == 'aarch64-macos' && 'macos_limits' || 'windows_limits'] }}
+      PHASE: ${{ inputs.phase }}
+      EXPECTED_ARCH: ${{ matrix.host == 'aarch64-macos' && 'ARM64' || 'X64' }}
+      RUST_HOST: ${{ matrix.host == 'aarch64-macos' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}
+      HOST_ID: ${{ matrix.host }}
+    steps:
+      - name: Validate host-specific budgets and use short paths outside Git
+        shell: bash
+        env:
+          DRAFT_INPUTS: ${{ inputs.candidate_run || inputs.macos_review || inputs.windows_review }}
+        run: |
+          test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+          test -z "$DRAFT_INPUTS"
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          node <<'JS'
+          const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
+          const env = process.env
+          assert.match(env.CODECRAFT_LITE_RELEASE_CHANNEL, /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+          assert.match(env.CODECRAFT_LITE_RELEASE_GENERATION, /^[1-9][0-9]*$/)
+          assert(Number.isSafeInteger(Number(env.CODECRAFT_LITE_RELEASE_GENERATION)))
+          const measureOnly = env.PHASE === 'macos-test' && !env.LIMITS
+          const limits = measureOnly ? {} : JSON.parse(env.LIMITS)
+          const names = ['archive_bytes','build_ms','delta_bytes','edit_ms','new_ms','unchanged_ms']
+          assert.deepEqual(Object.keys(limits).sort(), measureOnly ? [] : names)
+          const put = (k,v) => fs.appendFileSync(env.GITHUB_ENV, k + '=' + v + '\n')
+          for (const name of Object.keys(limits)) {
+            assert(Number.isSafeInteger(limits[name]) && limits[name] > 0, name)
+            put('CODECRAFT_LITE_MAX_' + name.toUpperCase(), limits[name])
+          }
+          const base = process.platform === 'win32' ? path.parse(env.RUNNER_TEMP).root : env.RUNNER_TEMP
+          const work = fs.mkdtempSync(path.join(base,'cc'))
+          for (const key of ['TMP','TEMP','TMPDIR']) put(key,work)
+          put('LITE_WORK', work)
+          put('IDF_TOOLS_PATH', path.join(work,'tools'))
+          put('CARGO_TARGET_DIR', path.join(work,'cargo'))
+          put('CODECRAFT_LITE_KIT_OUTPUT', path.join(work,'kit'))
+          put('CODECRAFT_LITE_RELEASE_KIT', path.join(work,'kit'))
+          JS
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Pin source, compiler and ESP-IDF before running the producer
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -vV | tr -d '\r' | grep -Fx "release: $RUSTUP_TOOLCHAIN"
+          rustc -vV | tr -d '\r' | grep -Fx "host: $RUST_HOST"
+          cargo test --locked --release -p codecraft --test lite
+          git clone --depth 1 --branch v6.0.2 https://github.com/espressif/esp-idf.git "$LITE_WORK/idf"
+          test "$(git -C "$LITE_WORK/idf" rev-parse HEAD)" = "$IDF_REVISION"
+          git -C "$LITE_WORK/idf" submodule update --init --recursive --depth 1
+          mkdir -p .codecraft
+      - name: Compare all full, edited and kit builds on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          "$LITE_WORK/idf/install.sh" esp32s3
+          . "$LITE_WORK/idf/export.sh"
+          test "$IDF_PATH" -ef "$LITE_WORK/idf"
+          cargo test --locked --release -p codecraft --test lite_matrix -- --ignored --nocapture 2>&1 | tee .codecraft/full.log
+      - name: Compare all full, edited and kit builds on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:LITE_WORK/idf/install.ps1" esp32s3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          . "$env:LITE_WORK/idf/export.ps1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:IDF_PATH -ne (Resolve-Path "$env:LITE_WORK/idf").Path) { throw 'Wrong active ESP-IDF' }
+          cargo test --locked --release -p codecraft --test lite_matrix -- --ignored --nocapture 2>&1 |
+            Tee-Object -FilePath .codecraft/full.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Require both matrices and replay a test-signed registry without the SDK
+        shell: bash
+        run: |
+          export CODECRAFT_LITE_RELEASE_SHA256
+          CODECRAFT_LITE_RELEASE_SHA256=$(tr -d '\r' < .codecraft/full.log | sed -nE 's/^ESP-IDF kit passed: profiles=33 kit_sha256=([0-9a-f]{64})$/\1/p')
+          [[ "$CODECRAFT_LITE_RELEASE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          cargo test --locked --release --offline -p codecraft --test lite_registry_matrix -- --ignored --nocapture 2>&1 |
+            tee .codecraft/registry.log
+          tr -d '\r' < .codecraft/registry.log | grep -Fx 'LITE_REGISTRY_MATRIX passed profiles=33'
+          git diff --quiet HEAD
+          git -C "$LITE_WORK/idf" diff --quiet HEAD
+      - name: Bind the second staging pass and reproducible ZIP to the tested kit
+        shell: bash
+        run: |
+          node <<'JS'
+          const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
+          const {execFileSync} = require('node:child_process')
+          const env = process.env, kit = env.CODECRAFT_LITE_RELEASE_KIT
+          const cli = process.platform === 'win32' ? 'codecraft.exe' : 'codecraft'
+          const binary = path.join(env.CARGO_TARGET_DIR, 'release', cli)
+          const summary = fs.readFileSync('.codecraft/registry.log','utf8').split(/\r?\n/)
+            .filter(line => line.startsWith('LITE_REGISTRY_SUMMARY '))
+          assert.equal(summary.length, 1)
+          const proof = JSON.parse(summary[0].slice('LITE_REGISTRY_SUMMARY '.length))
+          assert.equal(proof.host, env.HOST_ID)
+          assert.equal(proof.channel, env.CODECRAFT_LITE_RELEASE_CHANNEL)
+          assert.equal(String(proof.generation), env.CODECRAFT_LITE_RELEASE_GENERATION)
+          assert.equal(proof.profiles, 33)
+          assert.deepEqual(proof.violations, [])
+          const pin = proof.kit_sha256
+          const measureOnly = env.PHASE === 'macos-test' && !env.LIMITS
+          const limits = measureOnly ? null : JSON.parse(env.LIMITS)
+          const checks = []
+          if (measureOnly) {
+            assert.deepEqual(proof.limits, {new_ms:null, build_ms:null, edit_ms:null, unchanged_ms:null})
+          } else {
+            const {archive_bytes, delta_bytes, ...timings} = limits
+            assert.deepEqual(proof.limits, timings)
+            checks.push('--max-archive-bytes',String(archive_bytes),'--max-delta-bytes',String(delta_bytes))
+          }
+          function run(...args) {
+            const result = JSON.parse(execFileSync(binary, ['lite', ...args], {encoding:'utf8'}))
+            assert(result.ok && result.data.status === 'passed' && result.data.profile_count === 33)
+            assert.equal(result.data.kit_sha256, pin)
+            return result.data
+          }
+          const args = ['--kit',kit,'--sha256',pin]
+          const check = run('kit','check',...args,...checks)
+          assert.equal(check.cli_sha256, proof.cli_sha256)
+          assert.equal(check.target_count, 8)
+          assert.equal(check.example_count, 30)
+          const out = path.join(env.LITE_WORK,'candidate')
+          fs.mkdirSync(out)
+          process.chdir(out)
+          const stage = run('registry','stage','--kit',kit,'--kit-sha256',pin,'--output','registry',
+            '--channel',env.CODECRAFT_LITE_RELEASE_CHANNEL,'--generation',env.CODECRAFT_LITE_RELEASE_GENERATION)
+          assert.equal(stage.index_sha256, proof.index_sha256)
+          const zip = run('kit','zip',...args,'--output','kit.zip')
+          assert.equal(zip.sha256, run('kit','zip',...args,'--output','../repeat.zip').sha256)
+          fs.copyFileSync(binary, cli)
+          fs.copyFileSync(path.join(kit,'kit.json'), 'kit.json')
+          fs.writeFileSync('provenance.json', JSON.stringify({
+            repository:env.GITHUB_REPOSITORY, commit:env.GITHUB_SHA, run:env.GITHUB_RUN_ID,
+            attempt:env.GITHUB_RUN_ATTEMPT, rust:env.RUSTUP_TOOLCHAIN, idf:env.IDF_REVISION,
+            limits, proof, zip_sha256:zip.sha256, cli_sha256:check.cli_sha256
+          }, null, 2))
+          JS
+          cd "$LITE_WORK/candidate"
+          if [[ "$RUNNER_OS" = Windows ]]; then hash=(sha256sum); else hash=(shasum -a 256); fi
+          export LC_ALL=C
+          "${hash[@]}" -b codecraft* kit.json kit.zip provenance.json registry/index.json registry/blobs/*.ccl > SHA256SUMS
+          "${hash[@]}" -c SHA256SUMS
+          echo "### Unsigned $HOST_ID $PHASE for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          "${hash[@]}" SHA256SUMS codecraft* kit.json kit.zip registry/index.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lite-${{ inputs.phase == 'macos-test' && 'test' || 'candidate' }}-${{ matrix.host }}
+          path: ${{ env.LITE_WORK }}/candidate
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  # Never execute a downloaded CLI. No private key, release API or write token.
+  # Sign the reviewed indexes offline. Configure required reviewers and main-only
+  # deployment on lite-release before the second dispatch.
+  signed-draft:
+    if: inputs.phase == 'signed-draft'
+    runs-on: macos-15
+    timeout-minutes: 25
+    environment: lite-release
+    permissions:
+      actions: read
+      contents: read
+    env:
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+    steps:
+      - name: Require an upstream manual candidate at this exact protected revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROTECTED: ${{ github.ref_protected }}
+          LIMIT_INPUTS: ${{ inputs.macos_limits || inputs.windows_limits }}
+        run: |
+          test "$GITHUB_REPOSITORY" = 'Seeed-Solution/codecraft-ai-hardware'
+          test "$GITHUB_REF" = refs/heads/main
+          test "$PROTECTED" = true
+          test -z "$LIMIT_INPUTS"
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
+            jq -e '.event == "workflow_dispatch" and .conclusion == "success" and
+              .path == ".github/workflows/lite-release.yml" and .head_branch == "main" and
+              .head_repository.full_name == env.GITHUB_REPOSITORY and .head_sha == env.GITHUB_SHA'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: lite-candidate-aarch64-macos
+          path: draft/aarch64-macos
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: lite-candidate-x86_64-windows
+          path: draft/x86_64-windows
+      - name: Verify both independent reviews before retaining a signed draft
+        shell: bash
+        env:
+          PUBLIC_KEY: ${{ vars.CODECRAFT_LITE_PUBLIC_KEY }}
+          MACOS_REVIEW: ${{ inputs.macos_review }}
+          WINDOWS_REVIEW: ${{ inputs.windows_review }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'
+          import assert from 'node:assert/strict'
+          import {createHash, verify} from 'node:crypto'
+          const env = process.env
+          assert.match(env.PUBLIC_KEY, /^[a-f0-9]{64}$/)
+          const publicKey = {key:Buffer.from('302a300506032b6570032100' + env.PUBLIC_KEY, 'hex'),
+                             type:'spki', format:'der'}
+          async function sha(file) {
+            const hash = createHash('sha256')
+            for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
+            return hash.digest('hex')
+          }
+          for (const [host,review,cli] of [['aarch64-macos',env.MACOS_REVIEW,'codecraft'],
+                                           ['x86_64-windows',env.WINDOWS_REVIEW,'codecraft.exe']]) {
+            assert.match(review, /^[a-f0-9]{64}:[a-f0-9]{128}$/)
+            const [digest, signatureHex] = review.split(':')
+            const dir = 'draft/' + host + '/'
+            assert.equal(await sha(dir+'SHA256SUMS'), digest)
+            const index = fs.readFileSync(dir+'registry/index.json')
+            const signature = Buffer.from(signatureHex,'hex')
+            const message = Buffer.concat([Buffer.from('codecraft-lite-registry-v1\0'), index])
+            assert(verify(null, message, publicKey, signature), 'Invalid detached signature for '+host)
+            const {kit,projects,channel,generation} = JSON.parse(index)
+            assert.equal(kit.host,host)
+            assert.equal(channel,env.CODECRAFT_LITE_RELEASE_CHANNEL)
+            assert.equal(String(generation),env.CODECRAFT_LITE_RELEASE_GENERATION)
+            assert.equal(Object.keys(kit.profiles).length,33)
+            assert.deepEqual(Object.keys(kit.profiles).sort(),Object.keys(projects).sort())
+            const pins = [...Object.values(kit.profiles).map(entry => entry.archive_sha256),
+                          ...Object.values(projects).map(entry => entry.sha256)].sort()
+            assert.equal(new Set(pins).size,Object.keys(kit.profiles).length * 2)
+            const files = [cli,'kit.json','kit.zip','provenance.json','registry/index.json']
+            for (const pin of pins) {
+              assert.match(pin,/^[a-f0-9]{64}$/)
+              files.push('registry/blobs/'+pin+'.ccl')
+            }
+            const entries = fs.readdirSync(dir,{recursive:true})
+            assert.deepEqual(entries.sort(),[...files,'SHA256SUMS','registry','registry/blobs'].sort())
+            const hashes = {}
+            let manifest = ''
+            for (const file of files) {
+              assert(fs.lstatSync(dir+file).isFile())
+              hashes[file] = await sha(dir+file)
+              manifest += hashes[file]+' *'+file+'\n'
+            }
+            assert.equal(manifest,fs.readFileSync(dir+'SHA256SUMS','utf8'))
+            for (const pin of pins) assert.equal(hashes['registry/blobs/'+pin+'.ccl'],pin)
+            assert.equal(hashes[cli],kit.cli_sha256)
+            assert.deepEqual(JSON.parse(fs.readFileSync(dir+'kit.json')),kit)
+            const meta = JSON.parse(fs.readFileSync(dir+'provenance.json'))
+            assert.equal(meta.repository,env.GITHUB_REPOSITORY)
+            assert.equal(meta.run,env.CANDIDATE_RUN)
+            assert.equal(meta.commit,env.GITHUB_SHA)
+            assert.equal(meta.rust,env.RUSTUP_TOOLCHAIN)
+            assert.equal(meta.idf,env.IDF_REVISION)
+            assert.equal(meta.proof.host,host)
+            assert.equal(meta.proof.channel,channel)
+            assert.equal(meta.proof.generation,generation)
+            assert.equal(meta.proof.cli_sha256,kit.cli_sha256)
+            assert.equal(meta.proof.profiles,33)
+            assert.deepEqual(meta.proof.violations,[])
+            assert.equal(meta.proof.kit_sha256,hashes['kit.json'])
+            assert.equal(meta.proof.index_sha256,hashes['registry/index.json'])
+            assert.equal(meta.zip_sha256,hashes['kit.zip'])
+            fs.writeFileSync(dir+'registry/index.sig',signature,{flag:'wx'})
+          }
+          JS
+          cd draft
+          shasum -a 256 -b */SHA256SUMS */registry/index.sig > DRAFT-SHA256SUMS
+          shasum -a 256 DRAFT-SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lite-signed-draft
+          path: draft
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
