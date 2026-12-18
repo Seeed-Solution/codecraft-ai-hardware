@@ -50,7 +50,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cargo test --locked --release -p codecraft --lib windows_idf
           fi
-          cargo test --locked --release -p codecraft --test lite_matrix --test lite_registry_matrix --test lite "${args[@]}"
+          cargo test --locked --release -p codecraft --test configuration --test lite_matrix --test lite_registry_matrix --test lite "${args[@]}"
           cd .codecraft/cargo/release
           suffix=''
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
@@ -166,6 +166,7 @@ jobs:
               gzip -dc "$archive.gz" | tar -xkf -
             fi
           done
+          rm -f ../staging/part-*.tar.{zst,gz}
           df -h .
       - name: Run assemble on Linux
         if: runner.os == 'Linux'
