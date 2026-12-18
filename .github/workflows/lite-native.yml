@@ -1,0 +1,181 @@
+name: Qualify one x64 Lite host
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.89.0'
+  CCACHE_DISABLE: '1'
+
+jobs:
+  tools:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Use LF in the repository and SDK
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Restore native build output
+        id: rust
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .codecraft/cargo
+          key: lite-preview-v1-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.*', '.cargo/**', 'tools/cli/Cargo.toml', 'tools/cli/src/**', 'platforms/**/*.rs', 'tests/**/*.rs') }}
+      - name: Build the CLI and native verification programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -vV
+          cargo test --locked --release -p codecraft --test lite_matrix --test lite_registry_matrix --test lite
+          cd .codecraft/cargo/release
+          suffix=''
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
+          mkdir -p ../../../programs
+          cp "codecraft$suffix" ../../../programs/
+          for name in lite_matrix lite_registry_matrix; do
+            cp deps/"$name"-????????????????"$suffix" "../../../programs/$name$suffix"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: producer-${{ runner.os }}
+          path: programs
+          if-no-files-found: error
+          retention-days: 2
+
+  capture:
+    needs: tools
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Use LF in the repository and SDK
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: producer-${{ runner.os }}
+          path: .codecraft/cargo/release
+      - uses: ./.github/actions/lite-sdk
+      - name: Run capture on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          . "$WORK/idf/export.sh"
+          chmod +x .codecraft/cargo/release/{codecraft,lite_matrix,lite_registry_matrix}
+          node .github/actions/lite-sdk/preview.cjs capture
+      - name: Run capture on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . "$env:WORK/idf/export.ps1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node .github/actions/lite-sdk/preview.cjs capture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Pack only verified public example checkpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          git -C "$WORK/idf" diff --exit-code
+          cd "$WORK/pairs"
+          if command -v zstd >/dev/null; then
+            tar -cf - . | zstd -q -T2 --long=28 -3 > "../part-$SHARD.tar.zst"
+          else
+            tar -cf - . | gzip -1 > "../part-$SHARD.tar.gz"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pairs-${{ runner.os }}-${{ matrix.shard }}
+          path: ${{ env.WORK }}/part-*.tar.*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  assemble:
+    needs: capture
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 150
+    steps:
+      - name: Use LF in the repository and SDK
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: producer-${{ runner.os }}
+          path: .codecraft/cargo/release
+      - uses: ./.github/actions/lite-sdk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pairs-${{ runner.os }}-*
+          path: ${{ env.WORK }}/staging
+          merge-multiple: true
+      - name: Reconstruct same-run inputs in an empty directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "require('node:fs').rmSync(process.env.WORK + '/tools/dist', {recursive:true,force:true})"
+          cd "$WORK/pairs"
+          for n in {0..7}; do
+            archive="../staging/part-$n.tar"
+            if [[ -f "$archive.zst" ]]; then
+              zstd -dc --long=28 "$archive.zst" | tar -xkf -
+            else
+              gzip -dc "$archive.gz" | tar -xkf -
+            fi
+          done
+          df -h .
+      - name: Run assemble on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          . "$WORK/idf/export.sh"
+          chmod +x .codecraft/cargo/release/{codecraft,lite_matrix,lite_registry_matrix}
+          node .github/actions/lite-sdk/preview.cjs assemble
+      - name: Run assemble on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . "$env:WORK/idf/export.ps1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node .github/actions/lite-sdk/preview.cjs assemble
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Validate the ZIPs without SDK activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .github/actions/lite-sdk/preview.cjs verify
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lite-preview-${{ runner.os }}
+          path: ${{ env.WORK }}/out
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

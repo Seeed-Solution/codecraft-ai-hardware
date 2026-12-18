@@ -18,7 +18,8 @@ runs:
           sudo apt-get update -qq
           sudo apt-get install -y ninja-build flex bison gperf libusb-1.0-0
         fi
-        mkdir -m 700 "$root" "$root/t" "$root/pairs"
+        umask 077
+        mkdir "$root" "$root/t" "$root/pairs"
         for key in TMPDIR TEMP TMP; do echo "$key=$root/t" >> "$GITHUB_ENV"; done
         echo "WORK=$root" >> "$GITHUB_ENV"
         echo "IDF_TOOLS_PATH=$root/tools" >> "$GITHUB_ENV"
@@ -27,6 +28,8 @@ runs:
         cd "$root/idf"
         test "$(git rev-parse HEAD)" = 7101770dc6db2667b3c477cc31365dd1acd6db4e
         git submodule update --init --recursive --depth 1 --jobs 6
+        git diff --quiet HEAD
+        if git submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
     - name: Install ESP32-S3 tools on Linux
       if: runner.os == 'Linux'
       shell: bash
