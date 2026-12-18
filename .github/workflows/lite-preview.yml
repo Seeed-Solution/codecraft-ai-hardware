@@ -1,0 +1,103 @@
+name: Native Lite preview ZIPs
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/lite-integration]
+    paths:
+      - '.github/workflows/lite-preview.yml'
+      - '.github/actions/lite-sdk/action.yml'
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.89.0'
+  CCACHE_DISABLE: '1'
+
+jobs:
+  sticky:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    steps:
+      - name: Use LF in the repository and SDK
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Restore native build output
+        id: rust
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .codecraft/cargo
+          key: lite-preview-v1-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.*', '.cargo/**', 'tools/cli/Cargo.toml', 'tools/cli/src/**', 'platforms/**/*.rs', 'tests/**/*.rs') }}
+      - name: Build the CLI and native verification programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -vV
+          cargo test --locked --release -p codecraft --test lite_matrix --test lite_registry_matrix --test lite
+          cd .codecraft/cargo/release
+          suffix=''
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
+          mkdir -p ../../../programs
+          cp "codecraft$suffix" ../../../programs/
+          for name in lite_matrix lite_registry_matrix; do
+            cp deps/"$name"-????????????????"$suffix" "../../../programs/$name$suffix"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: producer-${{ runner.os }}
+          path: programs
+          if-no-files-found: error
+          retention-days: 2
+      - uses: ./.github/actions/lite-sdk
+      - name: Compare the Sticky display example with Full on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CODECRAFT_LITE_TARGET: esp-idf/reterminal-sticky
+          CODECRAFT_LITE_EXAMPLE: epd_hello
+        run: |
+          . "$WORK/idf/export.sh"
+          programs/lite_matrix --ignored --nocapture
+      - name: Compare the Sticky display example with Full on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CODECRAFT_LITE_TARGET: esp-idf/reterminal-sticky
+          CODECRAFT_LITE_EXAMPLE: epd_hello
+        run: |
+          . "$env:WORK/idf/export.ps1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./programs/lite_matrix.exe --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and test an offline display ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          profile=reterminal-sticky--epd_hello
+          kit="$WORK/display"
+          cli=programs/codecraft
+          "$cli" lite kit create --input "$WORK/pairs" --base "$profile" --output "$kit"
+          pin=$(sha256sum "$kit/kit.json" | cut -d' ' -f1)
+          args=(--kit "$kit" --sha256 "$pin")
+          "$cli" lite kit check "${args[@]}"
+          "$cli" lite kit zip "${args[@]}" --output "$WORK/display.zip"
+          "$cli" lite kit start "${args[@]}" --profile "$profile"
+          "$cli" build-project "$kit/examples/$profile" --firmware factory --output "$WORK/ready"
+          "$cli" firmware verify --root "$kit/examples/$profile" "$WORK/ready"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: display-${{ runner.os }}
+          path: ${{ env.WORK }}/display.zip
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
