@@ -153,7 +153,10 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
     ensure!(
         source.starts_with(inputs.project.join("devices"))
             && sources.len() == 1
-            && Path::new(&sources[0]).canonicalize()? == source,
+            && Path::new(&sources[0])
+                .canonicalize()
+                .context("Resolve main component source")?
+                == source,
         "Lite requires exactly one application source, main/main.c"
     );
     let database = read(&safe(build, "compile_commands.json")?)?;
@@ -165,8 +168,16 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
     let entry = entries.next().context("Missing main/main.c compilation")?;
     ensure!(
         entries.next().is_none()
-            && Path::new(s(&entry["directory"])?).canonicalize()? == inputs.build
-            && inputs.build.join(s(&entry["file"])?).canonicalize()? == source,
+            && Path::new(s(&entry["directory"])?)
+                .canonicalize()
+                .context("Resolve compilation directory")?
+                == inputs.build
+            && inputs
+                .build
+                .join(s(&entry["file"])?)
+                .canonicalize()
+                .context("Resolve compilation database input")?
+                == source,
         "Ambiguous or stale application compile command"
     );
     let tokens = if entry["arguments"].is_array() {
@@ -186,7 +197,7 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
         driver
             .file_stem()
             .is_some_and(|v| v == "xtensa-esp32s3-elf-gcc")
-            && driver.canonicalize()?
+            && driver.canonicalize().context("Resolve compiler driver")?
                 == Path::new(s(&description["c_compiler"])?).canonicalize()?,
         "Unexpected application compiler"
     );
@@ -198,7 +209,11 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
     let mut expanded = vec![];
     for token in tokens {
         if let Some(file) = token.strip_prefix('@') {
-            expanded.extend(inputs.flags(file)?);
+            expanded.extend(
+                inputs
+                    .flags(file)
+                    .with_context(|| format!("Read compiler response {file}"))?,
+            );
         } else {
             expanded.push(token);
         }
@@ -221,9 +236,18 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
             } else {
                 dir.to_owned()
             };
-            args.push(format!("-I{}", inputs.include(&dir)?));
+            args.push(format!(
+                "-I{}",
+                inputs
+                    .include(&dir)
+                    .with_context(|| format!("Stage compiler include {dir}"))?
+            ));
         } else if let Some(path) = token.strip_prefix("-specs=") {
-            let specs = inputs.build.join(path).canonicalize()?;
+            let specs = inputs
+                .build
+                .join(path)
+                .canonicalize()
+                .with_context(|| format!("Resolve compiler specs {path}"))?;
             ensure!(
                 specs == inputs.build.join("specs/picolibc.specs"),
                 "Unexpected GCC specs"
@@ -244,7 +268,9 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
         {
             let (flag, map) = token.split_once('=').context("Invalid prefix map")?;
             let (old, new) = map.rsplit_once('=').context("Missing replacement prefix")?;
-            let old = Path::new(old).canonicalize()?;
+            let old = Path::new(old)
+                .canonicalize()
+                .with_context(|| format!("Resolve prefix map {old}"))?;
             let mapped = if old == toolchain {
                 "{TOOLCHAIN}".into()
             } else {
@@ -260,7 +286,14 @@ pub fn stage(build: &Path, sdk: &Path, project: &Path, dest: &Path) -> Result<Ve
                     .replace('\\', "/");
                 args.push(format!("{flag}={{SOURCE}}={new}/{relative}"));
             }
-        } else if !token.starts_with('-') && inputs.build.join(&token).canonicalize()? == source {
+        } else if !token.starts_with('-')
+            && inputs
+                .build
+                .join(&token)
+                .canonicalize()
+                .with_context(|| format!("Resolve source argument {token}"))?
+                == source
+        {
             args.push("{SOURCE}".into());
         } else {
             args.push(token);

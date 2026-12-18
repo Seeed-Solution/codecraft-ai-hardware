@@ -56,7 +56,12 @@ function diagnose(lab) {
   const file = join(build, 'compile_commands.json')
   if (fs.existsSync(file)) {
     const item = json(file).find(entry => /main[\\/]main\.c$/.test(entry.file))
-    if (item) console.log('Compile edge', item.command.slice(0, 320), item.command.slice(-400))
+    if (item) {
+      console.log('Compile edge', item.command.slice(0, 440), item.command.slice(-400))
+      for (const word of item.command.split(/\s+/)) {
+        if (/^(-specs=|@|-fmacro-prefix-map=)/.test(word)) console.log('Compiler input', word.slice(0, 350))
+      }
+    }
   }
   if (fs.existsSync(join(build, 'build.ninja'))) {
     for (const target of ['epd_hello.elf', 'esp-idf/esp_system/ld/sections.ld']) {
