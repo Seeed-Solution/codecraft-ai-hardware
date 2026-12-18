@@ -41,6 +41,20 @@ fn release_metadata_is_bound_to_the_compiled_application() {
 }
 
 #[test]
+fn firmware_descriptor_accepts_native_newlines_but_rejects_ambiguity() {
+    let lf = image(schema());
+    let mut crlf = lf.clone();
+    crlf.insert(lf.iter().position(|&b| b == b'\n').unwrap(), b'\r');
+    assert_eq!(from_image(&crlf).unwrap(), from_image(&lf).unwrap());
+    for pair in [[&lf, &crlf], [&crlf, &lf], [&crlf, &crlf]] {
+        let both = [pair[0].as_slice(), pair[1].as_slice()].concat();
+        assert!(from_image(&both).is_err());
+    }
+    assert!(from_image(b"CODECRAFT_CONFIG_V2\r\n{}").is_err());
+    assert!(from_image(b"CODECRAFT_CONFIG_V2\r{}").unwrap().is_none());
+}
+
+#[test]
 fn authoring_rejects_invalid_fields_before_packaging() {
     let mut doc = schema();
     for fields in [
