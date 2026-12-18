@@ -45,9 +45,18 @@ device should report, not which algorithm or classes the user wants. A request
 to recognize a cup alone does not settle whether to report presence, distinguish
 kinds of cups, or locate each cup.
 
-- **Presence:** propose target-present and target-absent (empty/other) groups.
-  The absent group is required noise data: same backgrounds plus lookalikes
-  without the target. Do not drop it unless the user explicitly refuses.
+- **Presence of an object** on a detection-capable camera (Watcher `37`,
+  Grove Vision AI V2 `36`, A1102 `41`): plan object boxes (`detect-images`).
+  A box teaches the object itself, so the model still works on new
+  backgrounds; a whole-image classifier tends to learn the desk or room
+  instead. Tell the user that you draw every box and they only check them.
+  Use classification for whole-scene states (door open/closed, light on/off)
+  or when the user explicitly chooses it.
+- **Presence (classification):** propose target-present and target-absent
+  (empty/other) groups. The absent group is required noise data: same
+  backgrounds plus lookalikes without the target, and photos of the target on
+  several different backgrounds. Do not drop it unless the user explicitly
+  refuses.
 - **Distinguishing types:** one label per requested class, **plus** an
   empty/other noise group whenever the device must reject unrelated scenes.
   Do not drop that noise group without an explicit user decision.
@@ -207,7 +216,11 @@ in chat. Handle the files yourself: delete unusable frames (blurry,
 duplicated, target out of frame) together with their `.boxes.json` sidecars,
 and never count them as samples.
 
-For **detection** you draw the boxes; the user only checks them:
+For **detection** you draw the boxes; the user only checks them. Run these
+steps by yourself, without being asked, right after every batch stops
+(`collect-record --off`), after `collect-web`, and when existing or earlier
+photos are reused for detection. Never leave a photo unboxed for the user to
+draw:
 
 1. List the photos and their current boxes:
    ```bash
@@ -238,19 +251,36 @@ images or a user's acknowledgement as verified samples. For collection only,
 stop here without login or upload.
 
 When every agreed group reaches `--goal` on a browser classification page,
-the page **auto-starts** browser training. Image pages then open
+the page **auto-starts** browser training and shows a "training
+automatically" notice with its progress. Image pages then open
 `/preview.html`, which starts the device or computer camera by itself and keeps
 classifying each new frame. Sound pages show live scores below the waveform
-from the same microphone. Keep `collect-serve` running. Share the preview URL
-if it is not already open. Do not ask the user to click Train or Start preview.
+from the same microphone. Keep `collect-serve` running. Do not ask the user to
+click Train or Start preview.
 
-As soon as the preview is available, ask whether to **save the model to
-SenseCraft** (one question). Explain that this converts it for the device,
-stores it privately in the user's SenseCraft model library and lets the agent
-deploy it later, and that the model and labeled photos or sound samples are
-sent. Show the
-proposed model name, labels and target device. **End the turn and wait.** Do
-not log in or upload before the user agrees.
+In the same message that reports the last group is complete, tell the user
+that the page is now training automatically and will open the live preview
+(share the preview URL), then offer the **upload to SenseCraft** with an
+approval link right away:
+
+1. Run `auth status`. If authorization is missing or expired, run
+   `auth init --no-wait` while `collect-serve` is running. The collection and
+   preview pages then show an "Authorize upload" card with the same link.
+2. Explain in one or two sentences that uploading converts the model for the
+   device, stores it privately in the user's SenseCraft model library so it
+   can be deployed later, and sends the model plus the labeled photos or sound
+   samples. Show the proposed model name, labels and target device. Give the
+   `verification_url` unchanged and say: open it to upload, or ignore it to
+   keep everything local.
+3. **End the turn.** Opening the link and approving it is the consent to
+   upload. When the user returns, run `auth init --resume`; on success run
+   the saving steps below without asking again. If the user declines, or the
+   link expired before approval, do not upload; offer a new link only when
+   the user asks to upload.
+
+If authorization is already valid, ask the single upload question instead and
+wait for the answer. For detection, give the link in the same way right after
+your boxes are drawn and the user is asked to check them.
 
 ## 4. Train only the agreed task
 
@@ -262,8 +292,8 @@ not Grove Vision AI V2 (`36`). Choose **one** supported route:
   V2, `37` Watcher, `41` A1102, `53` reCamera Pro; framework 1): local
   collection page trains with TFJS (auto when goals are met). Aim for 20 varied
   photos per group including the noise group; at least two groups and two
-  distinct photos each are required. Then use live `/preview.html`. After the
-  user can see results, ask whether to save to SenseCraft. Saving runs
+  distinct photos each are required. Then use live `/preview.html`, offering
+  the upload approval link as described above. Saving runs
   `convert-browser` (sends **both the model and the labeled photos**, using the
   planned `device_type`) and then `save`. If the user declines, stop.
 - Browser sound classification (`32` XIAO ESP32S3 Sense, `52` ReSpeaker, `53`

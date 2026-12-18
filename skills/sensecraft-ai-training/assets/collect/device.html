@@ -8,32 +8,28 @@
   <script defer src="i18n.js"></script>
   <script defer src="device.js"></script>
 </head>
-<body class="preview-body">
+<body>
 <header>
   <div class="wrap row">
-    <div class="brand row">
-      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
-        <path d="M10 16v-5h5m6 0h5v5m0 4v5h-5m-6 0h-5v-5" stroke="white" stroke-width="2.4" fill="none"/>
-        <circle cx="18" cy="18" r="4" fill="#96f4d0"/></svg>
-      SenseCraft
-    </div>
-    <span id="device" class="local row"></span>
+    <div class="brand"><img src="logo.svg" alt="SenseCraft"><span>AI</span></div>
+    <span id="device" class="badge"></span>
   </div>
 </header>
-<main class="wrap preview-page">
+<main class="wrap">
   <div class="row heading">
     <h1 data-i18n="deviceTest">Test on the device</h1>
   </div>
   <p id="hint" class="hint"></p>
   <p id="error" role="alert" hidden></p>
-  <section class="optic" aria-label="Device recognition" data-i18n-label="deviceRecognition">
-    <canvas id="view"></canvas>
-    <div class="reticle" aria-hidden="true"></div>
-    <div class="hud-top row">
-      <span id="source" data-i18n="linking">Connecting</span>
-      <span id="top"></span>
+  <section class="viewer panel" aria-label="Device recognition" data-i18n-label="deviceRecognition">
+    <div class="optic">
+      <canvas id="view"></canvas>
+      <div class="hud-top row"><span id="source" data-i18n="linking">Connecting</span></div>
     </div>
-    <div id="scores" class="hud-scores"></div>
+    <div class="readout">
+      <strong id="top"></strong>
+      <div id="scores" class="scores"></div>
+    </div>
   </section>
 </main>
 </body>

@@ -8,32 +8,36 @@
   <script defer src="i18n.js"></script>
   <script defer src="preview.js"></script>
 </head>
-<body class="preview-body">
+<body>
 <header>
   <div class="wrap row">
-    <div class="brand row">
-      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
-        <path d="M10 16v-5h5m6 0h5v5m0 4v5h-5m-6 0h-5v-5" stroke="white" stroke-width="2.4" fill="none"/>
-        <circle cx="18" cy="18" r="4" fill="#96f4d0"/></svg>
-      SenseCraft
-    </div>
-    <a class="local row" href="/" data-i18n="backCollection">← Collection</a>
+    <div class="brand"><img src="logo.svg" alt="SenseCraft"><span>AI</span></div>
+    <a class="button ghost" href="/">
+      <!-- MingCute arrow-left-line -->
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.757 13l3.95 3.95c.423.481.381 1.233-.207 1.573c-.407.235-.867.139-1.207-.159l-5.657-5.657c-.131-.149-.207-.254-.259-.448c-.096-.359.021-.695.259-.966l5.657-5.657c.34-.298.8-.394 1.207-.159c.588.34.63 1.092.207 1.573L6.757 11H20c.543.036 1 .428 1 1s-.457.964-1 1Z"/></svg>
+      <span data-i18n="backCollection">Collection</span>
+    </a>
   </div>
 </header>
-<main class="wrap preview-page">
+<main class="wrap">
   <div class="row heading">
     <h1 data-i18n="livePreview">Live preview</h1>
-    <button id="toggle" class="primary" data-i18n="startingCamera" disabled>Starting camera…</button>
+    <button id="toggle" data-i18n="startingCamera" disabled>Starting camera…</button>
   </div>
   <p id="error" role="alert" hidden></p>
-  <section class="optic" aria-label="Live recognition" data-i18n-label="liveRecognition">
-    <canvas id="view"></canvas>
-    <div class="reticle" aria-hidden="true"></div>
-    <div class="hud-top row">
-      <span id="source" data-i18n="linking">Connecting</span>
-      <span id="top"></span>
+  <div id="auth" class="notice auth" hidden>
+    <div><strong data-i18n="authTitle">Save this model to SenseCraft?</strong><p data-i18n="authText">Approve with your SenseCraft account to upload the model and its samples to your private model library.</p></div>
+    <a id="authLink" class="button primary" target="_blank" rel="noopener" data-i18n="authButton">Authorize upload</a>
+  </div>
+  <section class="viewer panel" aria-label="Live recognition" data-i18n-label="liveRecognition">
+    <div class="optic">
+      <canvas id="view"></canvas>
+      <div class="hud-top row"><span id="source" data-i18n="linking">Connecting</span></div>
     </div>
-    <div id="scores" class="hud-scores"></div>
+    <div class="readout">
+      <strong id="top"></strong>
+      <div id="scores" class="scores"></div>
+    </div>
   </section>
 </main>
 </body>

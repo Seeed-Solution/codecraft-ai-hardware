@@ -2,7 +2,6 @@
 
 const $ = id => document.getElementById(id);
 const view = $("view");
-const colors = ["#7dffe2", "#7ec8ff", "#ffd27a", "#d7b4ff"];
 let collection, model, running = false, inferring = false, timer, stream;
 
 function error(message) {
@@ -26,7 +25,7 @@ function paint(bitmap) {
   view.width = width;
   view.height = height;
   const ctx = view.getContext("2d");
-  ctx.fillStyle = "#07141a";
+  ctx.fillStyle = "#F5F5F5";
   ctx.fillRect(0, 0, width, height);
   const scale = Math.min(width / bitmap.width, height / bitmap.height);
   const w = bitmap.width * scale;
@@ -34,27 +33,42 @@ function paint(bitmap) {
   ctx.drawImage(bitmap, (width - w) / 2, (height - h) / 2, w, h);
 }
 
+// Rows keep the label order; only the bars and percentages change.
 function renderScores(predictions) {
   const names = model ? model.getClassLabels() : [];
-  const ranked = names.map((name, index) => {
+  const items = names.map(name => {
     const hit = predictions.find(item => item.className === name) || { probability: 0 };
-    return { name, index, probability: hit.probability };
-  }).sort((a, b) => b.probability - a.probability);
-  $("scores").replaceChildren(...ranked.map(item => {
+    return { name, probability: hit.probability };
+  });
+  const top = items.reduce((best, item) => (!best || item.probability > best.probability ? item : best), null);
+  $("scores").replaceChildren(...items.map(item => {
     const row = document.createElement("div");
-    row.className = "hud-row";
-    const fill = document.createElement("i");
-    fill.style.width = `${Math.round(item.probability * 100)}%`;
-    fill.style.background = colors[item.index % colors.length];
+    row.className = item === top && item.probability > 0 ? "score top" : "score";
     const label = document.createElement("b");
     label.textContent = item.name;
     const value = document.createElement("span");
     value.textContent = `${Math.round(item.probability * 100)}%`;
-    row.append(label, fill, value);
+    const track = document.createElement("i");
+    const fill = document.createElement("u");
+    fill.style.width = `${Math.round(item.probability * 100)}%`;
+    track.append(fill);
+    row.append(label, value, track);
     return row;
   }));
-  const top = ranked[0];
-  $("top").textContent = top ? `${top.name}  ${Math.round(top.probability * 100)}%` : "";
+  $("top").textContent = top && top.probability > 0 ? `${top.name}  ${Math.round(top.probability * 100)}%` : "";
+}
+
+// The agent starts the Device Flow; the page only shows its approval link.
+async function watchAuth() {
+  try {
+    const response = await fetch("/collection");
+    const url = response.ok ? (await response.json()).auth : null;
+    $("auth").hidden = !url;
+    if (url) $("authLink").href = url;
+  } catch {
+    // The collection server stopped; the preview keeps showing the last state.
+  }
+  setTimeout(watchAuth, 3000);
 }
 
 async function classify(bitmap) {
@@ -163,7 +177,11 @@ function stop() {
   $("source").classList.remove("live");
   $("source").textContent = t("idle");
   $("toggle").textContent = t("startPreview");
-  model?.dispose?.();
+  try {
+    model?.dispose?.();
+  } catch {
+    // tmImage.load() models have no truncated base model, so dispose() throws.
+  }
   model = null;
 }
 
@@ -181,6 +199,7 @@ $("toggle").onclick = async () => {
 };
 
 window.addEventListener("pagehide", stop);
+watchAuth();
 start().catch(err => {
   error(err.message);
   $("toggle").disabled = false;

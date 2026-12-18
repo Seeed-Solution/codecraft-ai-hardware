@@ -157,7 +157,7 @@ function drawScope(level) {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = "#7dffe2";
+  ctx.strokeStyle = "#338F9F";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   const step = Math.max(1, Math.floor(recent.length / width));
@@ -293,9 +293,14 @@ function render() {
     drawTile(canvas, sample.url);
     return tile;
   }).reverse());
+  if (!liveModel) $("hint").textContent = `${t("hintSound")} ${t("trainingAuto")}`;
   if (collection.trained && collection.validation && !trainingStarted) {
-    $("training").textContent = t("localReadySoundAcc", { acc: (collection.validation.accuracy * 100).toFixed(1) });
+    notice(t("localReadyTitle"), t("localReadySoundAcc", { acc: (collection.validation.accuracy * 100).toFixed(1) }), true);
+  } else if (!trainingStarted) {
+    $("notice").hidden = true;
   }
+  $("auth").hidden = !collection.auth;
+  if (collection.auth) $("authLink").href = collection.auth;
   maybeAutoTrain();
   maybeStartLive();
 }
@@ -311,7 +316,7 @@ async function drawTile(canvas, url) {
   }
   const width = canvas.width = 140, height = canvas.height = 105;
   const ctx = canvas.getContext("2d");
-  ctx.strokeStyle = "#7dffe2";
+  ctx.strokeStyle = "#338F9F";
   ctx.beginPath();
   const step = Math.floor(audio.length / width);
   for (let x = 0; x < width; x++) {
@@ -412,18 +417,27 @@ async function trainSound(progress) {
   return validation;
 }
 
+// Training runs right after the last sample; say so on the page so it never looks idle.
+function notice(title, text, done = false) {
+  $("notice").hidden = false;
+  $("notice").classList.toggle("done", done);
+  $("noticeTitle").textContent = title;
+  $("training").textContent = text;
+}
+
 function maybeAutoTrain() {
   if (trainingStarted || collection.trained || !collection.groups.every(groupFull)) return;
   if (collection.recording?.on) return;
   trainingStarted = true;
-  const output = $("training");
-  uploads.then(() => trainSound(message => { output.textContent = message; })).then(validation => {
-    output.textContent = t("localReadySoundAcc", { acc: ((validation?.accuracy ?? 0) * 100).toFixed(1) });
+  const title = t("autoTrainingTitle");
+  notice(title, t("checkingSamples"));
+  uploads.then(() => trainSound(message => notice(title, message))).then(validation => {
+    notice(t("localReadyTitle"), t("localReadySoundAcc", { acc: ((validation?.accuracy ?? 0) * 100).toFixed(1) }), true);
     trainingStarted = false;
     return refresh();
   }).catch(err => {
-    output.textContent = t("trainingFailed");
-    error(err.message);
+    $("notice").hidden = true;
+    error(`${t("trainingFailed")} ${err.message}`);
   });
 }
 
@@ -453,16 +467,19 @@ async function predict() {
     const spec = spectrogram(recent);
     const scores = tf.tidy(() => liveModel.predict(tf.tensor4d(spec, [1, FRAMES, BINS, 1])).dataSync());
     const names = collection.groups.map(group => group.noise ? t("noiseGroup") : group.name);
-    const ranked = names.map((name, index) => ({ name, index, p: scores[index] || 0 })).sort((a, b) => b.p - a.p);
-    $("scores").replaceChildren(...ranked.map(item => {
-      const row = element("div", "", "hud-row");
-      const fill = document.createElement("i");
+    // Rows keep the group order; only the bars and percentages change.
+    const items = names.map((name, index) => ({ name, p: scores[index] || 0 }));
+    const top = items.reduce((best, item) => (item.p > best.p ? item : best), items[0]);
+    $("scores").replaceChildren(...items.map(item => {
+      const row = element("div", "", item === top ? "score top" : "score");
+      const track = document.createElement("i");
+      const fill = document.createElement("u");
       fill.style.width = `${Math.round(item.p * 100)}%`;
-      fill.style.background = ["#9baeb0", "#007563", "#349dce", "#d08a1a", "#8a5cd0", "#c0392b"][item.index % 6];
-      row.append(element("b", item.name), fill, element("span", `${Math.round(item.p * 100)}%`));
+      track.append(fill);
+      row.append(element("b", item.name), element("span", `${Math.round(item.p * 100)}%`), track);
       return row;
     }));
-    $("top").textContent = `${ranked[0].name}  ${Math.round(ranked[0].p * 100)}%`;
+    $("top").textContent = `${top.name}  ${Math.round(top.p * 100)}%`;
     $("status").textContent = t("listening");
   } finally {
     predicting = false;

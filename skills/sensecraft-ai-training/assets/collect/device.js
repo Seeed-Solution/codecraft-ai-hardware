@@ -3,7 +3,8 @@
 // Shows what the deployed model reports from the device (served by `device-preview`).
 const $ = id => document.getElementById(id);
 const view = $("view");
-const colors = ["#7dffe2", "#7ec8ff", "#ffd27a", "#d7b4ff", "#ff9fb2", "#b8f28c"];
+// CSG palette: primary-500, secondary-400, warning, secondary-450, primary-700, error.
+const colors = ["#8FC31F", "#338F9F", "#FF9500", "#045E77", "#5D8113", "#DC2626"];
 const levels = [];
 let seq = -1, frame = null;
 
@@ -26,13 +27,13 @@ function fit(width, height) {
 function paintImage(state) {
   const ctx = view.getContext("2d");
   const box = fit(frame?.width || 1, frame?.height || 1);
-  ctx.fillStyle = "#07141a";
+  ctx.fillStyle = "#F5F5F5";
   ctx.fillRect(0, 0, view.width, view.height);
   if (!frame) return;
   ctx.drawImage(frame, box.x, box.y, frame.width * box.scale, frame.height * box.scale);
   // Boxes are [cx, cy, w, h, score, target] in image pixels (Console drawImgFn centers them).
   ctx.lineWidth = 3;
-  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.font = "500 14px 'Space Grotesk', ui-sans-serif, system-ui";
   for (const [cx, cy, w, h, score, target] of state.boxes || []) {
     const color = colors[target % colors.length];
     const x = box.x + (cx - w / 2) * box.scale;
@@ -42,7 +43,7 @@ function paintImage(state) {
     const text = `${label(state.labels, target)} ${Math.round(ratio(score) * 100)}%`;
     ctx.fillStyle = color;
     ctx.fillRect(x, Math.max(0, y - 22), ctx.measureText(text).width + 12, 22);
-    ctx.fillStyle = "#07141a";
+    ctx.fillStyle = "#FFFFFF";
     ctx.fillText(text, x + 6, Math.max(15, y - 6));
   }
 }
@@ -50,11 +51,11 @@ function paintImage(state) {
 function paintLevel() {
   const ctx = view.getContext("2d");
   fit(1, 1);
-  ctx.fillStyle = "#07141a";
+  ctx.fillStyle = "#F5F5F5";
   ctx.fillRect(0, 0, view.width, view.height);
   const mid = view.height / 2;
   const step = view.width / 120;
-  ctx.fillStyle = "#7dffe2";
+  ctx.fillStyle = "#8FC31F";
   levels.forEach((level, i) => {
     const h = Math.max(2, Math.min(1, level) * view.height * 0.8);
     ctx.fillRect(view.width - (levels.length - i) * step, mid - h / 2, Math.max(1, step - 2), h);
@@ -69,22 +70,24 @@ function renderScores(state) {
     for (const [score, target] of state.classes || []) best.set(target, Math.max(best.get(target) || 0, ratio(score)));
     for (const item of state.boxes || []) best.set(item[5], Math.max(best.get(item[5]) || 0, ratio(item[4])));
   }
-  const names = state.labels.length ? state.labels.map((_, i) => i) : [...best.keys()];
-  const ranked = names.map(index => ({ index, value: best.get(index) || 0 })).sort((a, b) => b.value - a.value);
-  $("scores").replaceChildren(...ranked.map(item => {
+  // Rows keep the label order; only the bars and percentages change.
+  const names = state.labels.length ? state.labels.map((_, i) => i) : [...best.keys()].sort((a, b) => a - b);
+  const items = names.map(index => ({ index, value: best.get(index) || 0 }));
+  const top = items.reduce((max, item) => (!max || item.value > max.value ? item : max), null);
+  $("scores").replaceChildren(...items.map(item => {
     const row = document.createElement("div");
-    row.className = "hud-row";
-    const fill = document.createElement("i");
-    fill.style.width = `${Math.round(item.value * 100)}%`;
-    fill.style.background = colors[item.index % colors.length];
+    row.className = item === top && item.value > 0 ? "score top" : "score";
     const name = document.createElement("b");
     name.textContent = label(state.labels, item.index);
     const value = document.createElement("span");
     value.textContent = `${Math.round(item.value * 100)}%`;
-    row.append(name, fill, value);
+    const track = document.createElement("i");
+    const fill = document.createElement("u");
+    fill.style.width = `${Math.round(item.value * 100)}%`;
+    track.append(fill);
+    row.append(name, value, track);
     return row;
   }));
-  const top = ranked[0];
   $("top").textContent = top && top.value > 0 ? `${label(state.labels, top.index)}  ${Math.round(top.value * 100)}%`
     : state.task === "audio" && state.below ? t("noTargetSound") : "";
 }

@@ -12,13 +12,9 @@
 <body>
 <header>
   <div class="wrap row">
-    <div class="brand row">
-      <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
-        <path d="M10 16v-5h5m6 0h5v5m0 4v5h-5m-6 0h-5v-5" stroke="white" stroke-width="2.4" fill="none"/>
-        <circle cx="18" cy="18" r="4" fill="#96f4d0"/></svg>
-      SenseCraft
-    </div>
-    <span class="local row"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="localOnly">Local only</span></span>
+    <div class="brand"><img src="logo.svg" alt="SenseCraft"><span>AI</span></div>
+    <!-- MingCute lock-line -->
+    <span class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 15.727V17l-.034.259c-.226.842-1.396.996-1.832.241c-.101-.175-.121-.302-.134-.5v-1.273c-.895-.569-1.287-1.617-.802-2.609A2.02 2.02 0 0 1 12 11.993a2.02 2.02 0 0 1 1.802 1.125c.485.992.093 2.04-.802 2.609M6 8c.026-.614.085-1.194.269-1.784c.911-2.932 3.932-4.71 6.939-4.095a6 6 0 0 1 3.035 1.636C17.432 4.945 17.930 6.347 18 8c.196 0 1.087-.04 1.458.046c.9.21 1.49.995 1.542 1.897v10.114c-.063 1.1-.843 1.88-1.943 1.943H4.943c-.445-.026-.846-.153-1.198-.435c-.47-.377-.711-.915-.745-1.508V9.943c.052-.902.642-1.687 1.542-1.897C4.913 7.960 5.804 8 6 8m-.994 2.006v9.988h13.988v-9.988ZM8.001 8h7.998c-.018-.361-.009-.454-.082-.807a4 4 0 0 0-1.089-2.021c-1.882-1.881-5.076-1.414-6.345.922c-.326.601-.448 1.230-.482 1.906"/></svg><span data-i18n="localOnly">Local only</span></span>
   </div>
 </header>
 <main class="wrap">
@@ -26,7 +22,16 @@
     <h1 data-i18n="studio">Capture studio</h1>
   </div>
   <p id="error" role="alert" hidden></p>
-  <div class="workspace">
+  <div id="notice" class="notice" role="status" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <div><strong id="noticeTitle"></strong><p id="training"></p></div>
+    <a id="noticeLink" class="button" href="/preview.html" data-i18n="openPreview" hidden>Open live preview</a>
+  </div>
+  <div id="auth" class="notice auth" hidden>
+    <div><strong data-i18n="authTitle">Save this model to SenseCraft?</strong><p data-i18n="authText">Approve with your SenseCraft account to upload the model and its samples to your private model library.</p></div>
+    <a id="authLink" class="button primary" target="_blank" rel="noopener" data-i18n="authButton">Authorize upload</a>
+  </div>
+  <div class="workspace capture">
     <section class="panel camera" aria-label="Image source">
       <div class="finder">
         <video id="video" autoplay playsinline muted hidden></video>
@@ -34,11 +39,8 @@
         <div class="overlay row"><span id="source" data-i18n="connecting">Connecting…</span><span id="resolution"></span></div>
         <p id="cue" hidden></p>
         <div id="standby" hidden>
-          <svg class="lens" viewBox="0 0 128 88" aria-hidden="true">
-            <path d="M11 24V11h13m80 0h13v13m0 40v13h-13M24 77H11V64"/>
-            <path d="M36 26h11l6-9h22l6 9h11a6 6 0 0 1 6 6v33a6 6 0 0 1-6 6H36a6 6 0 0 1-6-6V32a6 6 0 0 1 6-6Z"/>
-            <circle cx="64" cy="47" r="16"/><path d="M55 47a9 9 0 0 1 9-9m21-5h4"/>
-          </svg>
+          <!-- MingCute camera-line -->
+          <svg class="icon empty" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.418 16.968a5.03 5.03 0 0 1-2.955-1.431a5.03 5.03 0 0 1-1.333-2.391c-.787-3.362 2.024-6.511 5.452-6.114a5.03 5.03 0 0 1 2.955 1.431a5.03 5.03 0 0 1 1.333 2.391c.787 3.362-2.024 6.511-5.452 6.114m.231-7.946a3 3 0 0 0-1.524.638c-2.339 1.876-.751 5.663 2.226 5.318a3 3 0 0 0 1.524-.638c2.339-1.876.751-5.663-2.226-5.318m5.092-1.056c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1ZM22 18.04c-.067 1.67-1.29 2.893-2.96 2.96H4.96c-.631-.025-1.221-.201-1.734-.577c-.773-.566-1.188-1.437-1.226-2.383V5.96c.025-.631.201-1.221.577-1.734C3.143 3.453 4.014 3.038 4.96 3h14.08c1.67.067 2.893 1.29 2.96 2.96ZM5.04 5c-.622.025-1.015.418-1.040 1.040v11.920c.011.283.09.54.295.745s.462.284.745.295h13.92c.283-.011.54-.09.745-.295s.284-.462.295-.745V6.04c-.025-.622-.418-1.015-1.04-1.04Z"/></svg>
           <strong id="message"></strong>
         </div>
       </div>
@@ -49,9 +51,6 @@
       <p id="hint" data-i18n="hintChoose">Choose a group to collect or review.</p>
       <div id="groups"></div>
       <div class="total row"><span data-i18n="totalPhotos">Total photos</span><strong id="total">0</strong></div>
-      <div id="watcher" hidden>
-        <p id="training" role="status" data-i18n="trainingAuto">Training starts automatically when every group reaches the goal.</p>
-      </div>
     </section>
   </div>
   <section class="gallery">
@@ -61,22 +60,27 @@
   </section>
 </main>
 <dialog id="review" aria-label="Review photo" data-i18n-label="reviewPhoto">
-  <div class="row"><strong id="caption"></strong><button id="close" aria-label="Close preview" data-i18n-label="closePreview">×</button></div>
-  <div id="frame">
-    <img id="large" alt="Full photo" data-i18n-alt="fullPhoto" draggable="false">
-    <svg id="boxes" aria-hidden="true" preserveAspectRatio="none"></svg>
-  </div>
-  <div id="annotations" class="row" hidden>
-    <p data-i18n="dragBox">Drag a box around each object.</p>
-    <span id="boxCount" role="status"></span>
-    <div class="row">
-      <button id="undo" data-i18n="undo">Undo</button>
-      <button id="clear" data-i18n="clear">Clear</button>
-      <button id="save" class="primary" data-i18n="save">Save</button>
+  <div class="bar row"><strong id="caption"></strong><button id="close" class="ghost" aria-label="Close preview" data-i18n-label="closePreview">
+    <!-- MingCute close-line -->
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.586 12.001L4.929 6.344c-.359-.41-.404-1.01 0-1.414c.404-.405 1.005-.359 1.414 0L12 10.586l5.657-5.656c.409-.359 1.01-.404 1.414 0s.359 1.005 0 1.414l-5.657 5.657l5.657 5.656c.359.41.404 1.011 0 1.415s-1.005.359-1.414 0L12 13.415l-5.657 5.657c-.409.359-1.01.404-1.414 0s-.359-1.005 0-1.414Z"/></svg>
+  </button></div>
+  <div class="content">
+    <div id="frame">
+      <img id="large" alt="Full photo" data-i18n-alt="fullPhoto" draggable="false">
+      <svg id="boxes" aria-hidden="true" preserveAspectRatio="none"></svg>
     </div>
+    <div id="annotations" class="row" hidden>
+      <p data-i18n="dragBox">Drag a box around each object.</p>
+      <span id="boxCount" role="status"></span>
+      <div class="row">
+        <button id="undo" data-i18n="undo">Undo</button>
+        <button id="clear" data-i18n="clear">Clear</button>
+        <button id="save" class="primary" data-i18n="save">Save</button>
+      </div>
+    </div>
+    <p id="reviewError" role="alert"></p>
   </div>
-  <p id="reviewError" role="alert"></p>
-  <div class="row">
+  <div class="bar row">
     <button id="prev" data-i18n="prev">← Previous</button>
     <button id="next" data-i18n="next">Next →</button>
   </div>

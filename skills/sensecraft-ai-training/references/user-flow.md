@@ -31,17 +31,17 @@ flowchart TD
   I --> M["Check images, sounds, labels or boxes and report usable counts"]
   L --> M
   M -->|Missing samples| F
-  M -->|Detection collection complete| AN["Agent looks at each photo and writes tight boxes (collect-annotate)"]
+  M -->|Detection batch stopped| AN["Agent at once looks at each photo and writes tight boxes (collect-annotate)"]
   AN --> RV["Page shows the boxes; user fixes or deletes wrong ones and adds missed ones"]
   RV --> N{Training requested?}
   M -->|Classification or sound complete| N
   N -->|No| O["Keep the dataset local"]
   N -->|Yes| P{Agreed route}
-  P -->|Browser image or sound classification| W["Auto-train in local page when goals are met"]
+  P -->|Browser image or sound classification| W["Auto-train in local page when goals are met; tell the user it is training"]
   W --> Prev["Live preview classifies the camera or microphone continuously"]
-  Prev --> Ask["Ask whether to save the model to SenseCraft (name, labels, device)"]
-  Ask -->|Yes| Q
-  Ask -->|No| O
+  W --> Ask["Give the upload approval link (auth init --no-wait) with name, labels, device; pages show it too"]
+  Ask -->|User approves the link| Q
+  Ask -->|Ignored or declined| O
   P -->|Image detection or reCamera classification| Q["Verify target, inputs and upload authorization"]
   R["Explicitly requested and confirmed text-only training"] --> Q
   Q --> S["Check auth; Device Flow only if needed"]
@@ -64,7 +64,9 @@ flowchart TD
   question with authentication, links, class setup or training commands.
 - For a cup project, after the source is known, clarify whether the user
   needs to know if a cup is present, which kind it is, or where it is.
-  Design the groups or boxes from that answer. Sound models always start
+  Design the groups or boxes from that answer. On Watcher, Grove Vision AI V2
+  and A1102, presence of an object uses agent-drawn boxes so the model does
+  not learn the background. Sound models always start
   with a Background Noise group. Always include an empty/other
   noise group for classification unless the user refuses. Avoid telling the
   user to place objects far away (e.g., 1 m+) on wide-angle cameras; judge
@@ -85,9 +87,10 @@ flowchart TD
   from chat. Use `collect-record` for a
   continuous burst; do not take blind batches. After browser classification
   goals are met, the page auto-trains; image pages open `/preview.html` and
-  sound pages show live scores, without another click. In that same update,
-  ask whether to save the model to SenseCraft. Wait for the answer before
-  login or conversion. Check saved
+  sound pages show live scores, without another click. When the last group
+  is complete, tell the user the page is training automatically and give the
+  upload approval link in that same message; approving it is the consent to
+  upload, ignoring it keeps everything local. Check saved
   boxes for every detection image. Do not open a browser for login without an
   explicit request. Browser-model conversion sends the trained model and the
   labeled photos or sound samples; local training alone sends neither.

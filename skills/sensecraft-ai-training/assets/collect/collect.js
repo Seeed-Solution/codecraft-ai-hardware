@@ -7,7 +7,7 @@ const review = $("review");
 const large = $("large");
 const boxes = $("boxes");
 let collection, current, preview, selectionRevision, busy = false, revision = 0;
-let edits = [], drawing, saving = false, autoTrainStarted = false, savedLocally = false, connectionLost = false;
+let edits = [], drawing, saving = false, autoTrainStarted = false, training = false, connectionLost = false;
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -40,17 +40,16 @@ function render() {
   const live = Boolean(video.srcObject);
   const latest = current.photos.at(-1);
   $("total").textContent = total;
-  $("hint").textContent = task === "detection"
-    ? t("hintDetect")
-    : t("hintClassify");
   const watcherTrain = task === "classification" && BROWSER_CLASSIFY_DEVICES.has(collection.device);
-  $("watcher").hidden = !watcherTrain;
-  if (watcherTrain && collection.trained && !savedLocally) {
+  $("hint").textContent = task === "detection" ? t("hintDetect")
+    : watcherTrain ? `${t("hintClassify")} ${t("trainingAuto")}` : t("hintClassify");
+  if (watcherTrain && collection.trained && !training) {
     const acc = collection.validation?.accuracy;
-    $("training").textContent = acc == null
-      ? t("localReady")
-      : t("localReadyAcc", { acc: (acc * 100).toFixed(1) });
+    notice(t("localReadyTitle"), acc == null ? t("localReady") : t("localReadyAcc", { acc: (acc * 100).toFixed(1) }), true);
+  } else if (!training) {
+    $("notice").hidden = true;
   }
+  showAuth(collection.auth);
   maybeAutoTrain();
   $("source").textContent = t({ computer: "srcComputer", device: "srcDevice", files: "srcFiles" }[source]);
   $("source").classList.toggle("live", live);
@@ -138,9 +137,6 @@ async function refresh(select) {
     error("");
   }
   if (JSON.stringify(next) === JSON.stringify(collection)) return;
-  if (JSON.stringify(next.groups) !== JSON.stringify(collection?.groups)) {
-    $("training").textContent = t("needGroups");
-  }
   collection = next;
   current = next.groups.find(group => group.name === (select ?? current?.name)) || next.groups[0];
   if (!busy) followSelection();
@@ -201,18 +197,34 @@ async function maybeStartCamera() {
   }
 }
 window.addEventListener("pagehide", stopCamera);
+// Training runs right after the last photo; say so on the page so it never looks idle.
+function notice(title, text, done = false) {
+  $("notice").hidden = false;
+  $("notice").classList.toggle("done", done);
+  $("noticeTitle").textContent = title;
+  $("training").textContent = text;
+  $("noticeLink").hidden = !done;
+}
+
+// The agent starts the Device Flow; the page only shows its approval link.
+function showAuth(url) {
+  $("auth").hidden = !url;
+  if (url) $("authLink").href = url;
+}
+
 async function runWatcherTrain() {
   stopCamera();
-  const output = $("training");
+  training = true;
+  const title = t("autoTrainingTitle");
+  notice(title, t("checkingPhotos"));
   try {
-    const validation = await trainWatcher(message => { output.textContent = message; });
-    savedLocally = true;
-    output.textContent = t("savedLocally", { acc: (validation.accuracy * 100).toFixed(1) });
+    const validation = await trainWatcher(message => notice(title, message));
+    notice(t("localReadyTitle"), t("savedLocally", { acc: (validation.accuracy * 100).toFixed(1) }), true);
     // After local training the user needs the live effect view; open it once.
     location.assign("/preview.html");
   } catch (err) {
-    output.textContent = t("trainingFailed");
-    throw err;
+    training = false;
+    throw new Error(`${t("trainingFailed")} ${err.message}`);
   }
 }
 

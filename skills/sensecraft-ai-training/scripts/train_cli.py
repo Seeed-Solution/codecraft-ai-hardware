@@ -457,6 +457,17 @@ def cmd_auth_init(args: argparse.Namespace) -> None:
     )
 
 
+def _pending_auth_url() -> Optional[str]:
+    """Approval link of an unexpired Device Flow; the device code stays in the private file."""
+    try:
+        pending = json.loads(PENDING_DEVICE_FILE.read_text(encoding="utf-8"))
+        expires = int(pending.get("created_at") or 0) + int(pending.get("expires_in") or 900)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    url = pending.get("verification_url")
+    return url if isinstance(url, str) and url.startswith("https://") and time.time() < expires else None
+
+
 def cmd_auth_status(_: argparse.Namespace) -> None:
     creds = _load_creds()
     auth_base = creds.get("auth_base") or DEFAULT_AUTH_BASE
@@ -1494,7 +1505,7 @@ def _serve_deploy_page(plan: Dict[str, Any], raw: bytes, lang: Optional[str], ti
             if self.headers.get("Host") != address:
                 return self.send_error(403)
             route = urlsplit(self.path).path
-            if route in ("/", "/deploy.js", "/i18n.js", "/collect.css"):
+            if route in ("/", "/deploy.js", "/i18n.js", "/collect.css", "/logo.svg"):
                 asset = assets / ("deploy.html" if route == "/" else route[1:])
                 data = asset.read_bytes()
                 if route == "/":
@@ -1686,7 +1697,7 @@ def _serve_device_preview(device: int, port: str, task: str, labels: List[Any], 
             if self.headers.get("Host") != address:
                 return self.send_error(403)
             route = urlsplit(self.path).path
-            if route in ("/", "/device.js", "/i18n.js", "/collect.css"):
+            if route in ("/", "/device.js", "/i18n.js", "/collect.css", "/logo.svg"):
                 asset = assets / ("device.html" if route == "/" else route[1:])
                 data = asset.read_bytes()
                 if route == "/":
@@ -2458,6 +2469,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "trained": bool(trained),
                         "validation": trained[0].get("validation") if trained else None,
                         "live": {key: live[key] for key in ("recording", "saved", "error", "firmware")},
+                        "auth": _pending_auth_url(),
                     }
                 return self.reply(json.dumps(data).encode(), "application/json")
             if route == "/audio-input":
@@ -2507,7 +2519,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
             route = unquote(urlsplit(self.path).path)
             pages = (("/", "/audio.html", "/audio.js") if sound else
                      ("/", "/index.html", "/collect.js", "/watcher.js", "/preview.html", "/preview.js"))
-            if route in pages + ("/collect.css", "/i18n.js"):
+            if route in pages + ("/collect.css", "/i18n.js", "/logo.svg"):
                 asset = assets / (route[1:] or ("audio.html" if sound else "index.html"))
                 data = asset.read_bytes()
                 if asset.suffix == ".html":
@@ -2572,6 +2584,7 @@ def cmd_collect_serve(args: argparse.Namespace) -> None:
                         "validation": (model or {}).get("validation"),
                         "live": {key: live[key] for key in ("recording", "saved", "skipped", "cue", "error", "firmware")},
                         "recording": recording,
+                        "auth": _pending_auth_url(),
                     }
                     return self.reply(json.dumps(data).encode(), "application/json")
                 if route == "/sensecraft-dataset.zip":
