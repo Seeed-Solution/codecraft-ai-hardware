@@ -2,13 +2,13 @@
   "api_version": "v1",
   "contract_version": "3.0.0",
   "files": {
-    "SKILL.md": "262eb2f5bc9384b4ab24d94482bd812150519a91671b080c79af4dec54bec2a9",
+    "SKILL.md": "197041ef174139cee0a1284e651edee5f74fd698e40f90c0297eb79a775304d0",
     "agents/openai.yaml": "60b2d3730f87a8a980620fdf6e5d504b31aab9f5ff2f65719b57b86b06b9bace",
     "assets/device_auth.h": "a87327e80c1cc5d8b921a3500c944b0b0bcdd43f303693ec13d2768584cfb44d",
     "contract.json": "34698ae6c27a4de080d2527e93cb374b0b9f0f0ff3bf15372cadd6cb9d2c1cc7",
     "references/api.md": "f9a8acdb260e664de69ec0f693ae3542fb7906164e790db8f5a0035b59df644a",
     "references/device-integration.md": "8026434a602fca3d7b67829414e9edb45e7dd561989b6eeae5874cf3e88faa53",
-    "references/onboarding.md": "cf135b572419771461b6f4aa4072b086bdfdff2f4f6588a69b25dbae2cbe4508",
+    "references/onboarding.md": "72a309b004c9e5f5c4142db5dd143f5fcebbb1d4fa62f9f585ab37095663963a",
     "references/realtime.md": "eb1caf9f99fe20da1ac1ea7f4d8c0764272f93a613c12061e42e2656f42f5992",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
     "scripts/device_credentials.py": "150933751915fc07f2a50be9fa11453b6b3e4d291f6fcb4905a523fdf5e75628",
@@ -31,5 +31,5 @@
     "repository": "codecraft-gadgets-cloud",
     "snapshot_date": "2026-11-17"
   },
-  "version": "4.0.2"
+  "version": "4.0.4"
 }

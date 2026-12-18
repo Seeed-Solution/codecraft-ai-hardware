@@ -17,7 +17,7 @@ Wi-Fi network or call an external API.
   "app_id": "wio-tracker-l2.config_demo",
   "schema_version": 1,
   "precheck_fields": [
-    {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":true,"max_bytes":32},
+    {"key":"wifi_ssid","name":"Wi-Fi SSID","type":"string","required":false,"max_bytes":32},
     {"key":"api_token","name":"API token","type":"string","secret":true},
     {"key":"report_interval_s","name":"Scan interval (seconds)","type":"integer","default":60,"minimum":1,"maximum":3600}
   ]
@@ -33,6 +33,23 @@ checks require the initial record of all defaults, including metadata and its
 terminating NUL, to fit in 8192 bytes. The same record limit applies when
 merging user values into NVS. Secret fields cannot declare a default. Publish field definitions only. Keep real user
 values, serial captures and credentials outside version control.
+
+`wifi_ssid` and `wifi_password` default to optional. An open network, or a
+device that provisions Wi-Fi later, must not be blocked by a required empty
+password. Other fields keep the author's declared `required`. Missing
+`required` is optional in this schema.
+
+Official CodeCraft Hub applications that call the Device API still need the
+runtime keys `api_origin`, `device_eui`, `device_key` and `org_id`. Those keys
+may stay in `precheck_fields` so Hub can write them after flashing. Do not mark
+them required for a web user, and do not tell the installer to type them into
+the Hub dialog. `sensecraft_capabilities` belongs only on the Hub
+`flash-firmware` block (`LLM`, `ASR`, `TTS`, `Image generation`); this
+`app-config.json` must not contain that field. Private services must not emit
+those official capability values. After import, `sensecraft-cli firmware
+import-release` adds the Hub capability list when the four official keys are
+present. Confirm the installed CLI lists `import-release` before generating the
+Hub application.
 
 The build embeds the declaration and serial settings into the application
 image. Firmware planning compares the embedded declaration with the source.
