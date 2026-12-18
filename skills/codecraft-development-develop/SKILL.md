@@ -42,7 +42,7 @@ Prefer [Lite](../../docs/development/application-workflow.md#esp-idf-lite)
 when the host, requested functionality and output match a trusted profile.
 Keep an existing application's locked backend. For new projects, distinguish
 an application BIN from a complete factory image before installing tools.
-Mac Preview 1 supports single-file application BINs. Preview 2 and current
+Mac Preview 1 supports single-file application BINs. Later previews and current
 kits can support factory images and multiple C files. Check the verified
 CLI's help and the selected profile. Use Full for custom briefs, explicit
 Skill selections, new dependencies, BSP or configuration changes.
@@ -51,8 +51,8 @@ For a plan-first request, present the plan before implementation or a build.
 For the reference checkout's pinned preview, use the
 [offline kit workflow](../../docs/development/application-workflow.md#use-a-verified-offline-kit)
 with setup. It needs no preinstalled CLI or registry configuration. For
-Preview 2 or a current local kit, use the setup Skill to bind the exact project
-without compiling. Use the build Skill when a factory image is requested.
+a verified Preview 2, Preview 3 or current local kit, use the setup Skill to
+bind the exact project without compiling. Use the build Skill when a factory image is requested.
 
 For a signed registry template, follow these steps.
 

@@ -3,7 +3,7 @@
 This experimental path targets reTerminal Sticky on macOS arm64. The consumer
 uses a matching development CLI and a signed **local directory** of SDK packs.
 No online release is available for this path. The
-[Preview 2 template workflow](agent-client-setup.md#prepare-the-mac-preview)
+[offline preview kits](agent-client-setup.md#prepare-the-lite-preview)
 and the [template registry](lite-distribution.md) remain separate.
 
 ## Consumer inputs

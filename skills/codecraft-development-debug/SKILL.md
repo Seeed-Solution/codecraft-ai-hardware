@@ -30,8 +30,8 @@ separate acquisition from building.
   floor, reset trust, discard cache history or substitute another CLI to
   bypass a failure.
 - For an unrecognized `--auto` or `--firmware` flag, inspect the verified
-  bundled executable's help. Mac Preview 1 lacks both options. Preview 2
-  includes them. Verify the selected kit and executable pins together.
+  bundled executable's help. Mac Preview 1 lacks both options. Previews 2
+  and 3 include them. Verify the selected kit and executable pins together.
   Match the CLI and project to one trusted kit. Never replace the binary
   inside an existing kit or install Full as a silent fallback.
 - For an existing Lite build, check `codecraft verify-project .`, the lock and

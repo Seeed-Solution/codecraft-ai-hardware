@@ -10,8 +10,8 @@ candidate. Resolve the links below inside this Skill. For ordinary app setup
 or edits, follow the application's AGENTS.md and development workflows.
 
 Identify the requested output, native host OS and architecture, Target,
-examples, explicit variants and source revision. Separate macOS arm64 and
-Windows x64 artifacts and results. Use a trusted `codecraft` executable
+examples, explicit variants and source revision. Separate macOS arm64,
+Windows x64 and Linux x64 artifacts and results. Use a trusted `codecraft` executable
 whose SHA-256 matches the producer's. A matching version string alone is
 insufficient. Keep work in fresh private paths outside versioned source.
 

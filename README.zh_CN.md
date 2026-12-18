@@ -13,7 +13,7 @@ CodeCraft AI Hardware 汇集设备知识、原生板级支持包（BSP）、示�
 把仓库链接、设备和想法告诉编程 Agent。内测时请保留链接中的分支路径。例如，可以直接发送以下请求。
 
 ```text
-请下载 https://github.com/Links17/codecraft-ai-hardware/tree/feat/v0.5/upstream-cli-release 中的开发资源。
+请下载 https://github.com/Seeed-Solution/codecraft-ai-hardware/tree/codex/lite-integration 中的开发资源。
 阅读 README.md 和 AGENTS.md，自行准备开发环境并安装所需技能。
 我使用的是 SenseCAP Watcher，想做一个桌面天气展示。
 在执行前，请结合硬件能力帮我完善需求计划。
@@ -22,13 +22,19 @@ CodeCraft AI Hardware 汇集设备知识、原生板级支持包（BSP）、示�
 
 **Agent** 必须先读 [AGENTS.md](AGENTS.md)，在安装 CLI 或 SDK 前执行
 [首次使用指引](docs/development/agent-client-setup.md#first-run-from-a-repository-link)。
-在 Apple 芯片的 Mac 上开发匹配的 ESP32-S3 项目时，Agent 可以从
-[Mac Lite 内测版 2](https://github.com/Links17/codecraft-ai-hardware/releases/tag/lite-macos-arm64-preview.2) 选择**一个**开发包，
-[校验哈希](docs/development/agent-client-setup.md#prepare-the-mac-preview)后运行随包 CLI。
-无需配置下载源或安装完整 ESP-IDF。
+开发匹配的 ESP32-S3 应用时，从 [Lite 内测版 3](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/tag/lite-preview.3) 选择**一个**离线包。
+只做 reTerminal Sticky 的 `epd_hello` 时选显示包。Watcher 和其他匹配的示例选多设备包，覆盖 8 款设备、30 个示例、33 个配置。
+运行随包 CLI 前，请先[核验 ZIP、目录清单和 CLI](docs/development/agent-client-setup.md#prepare-the-lite-preview)。
+无需预装完整 ESP-IDF 或配置组件仓库。
 
-- [Sticky 显示包（33.76 MiB）](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) 仅适用于 reTerminal Sticky 的 `epd_hello`。
-- [多设备包（62.43 MiB）](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip) 覆盖 8 款设备的 33 个配置，包括 Watcher 和 Sticky 的其他示例。
+| 开发电脑 | Sticky 显示包 | 多设备包 |
+| --- | --- | --- |
+| macOS arm64 | [ZIP · 33.76 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) | [ZIP · 62.43 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-macOS-arm64.zip) |
+| Windows x64 | [ZIP · 39.39 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Windows-x64.zip) | [ZIP · 69.19 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Windows-x64.zip) |
+| Linux x64 | [ZIP · 37.35 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Linux-x64.zip) | [ZIP · 67.09 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Linux-x64.zip) |
+
+Windows 和 Linux 指开发电脑的系统，目标固件仍为 ESP32-S3。Mac 包沿用内测版 2 的原始文件。
+[校验值](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/SHA256SUMS) · [源码说明及第三方许可](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/Lite-sources-and-notices.zip)
 
 **需要可烧录的出厂镜像？** 告诉 Agent 设备型号和交付目标即可。
 匹配的配置支持离线安装并生成 `firmware.bin` 和 `manifest.json`，不会写入设备。
@@ -77,7 +83,7 @@ Lite 目前处于实验阶段。使用当前 CLI 和匹配的配置时，请保�
 
 在 Apple Silicon Mac 上，已有的 reTerminal Sticky C 项目可以试用
 [Lite 本地源码构建](docs/development/lite-source.md)，自动选择已签名的依赖组合并编译项目自己的源码和 BSP。
-需要匹配的开发版 CLI、本地组件仓库和可信公钥。内测版 2 的 ZIP 包不包含此流程。
+需要匹配的开发版 CLI、本地组件仓库和可信公钥。上面的离线包不包含该组件仓库。
 
 ### 1. 使用 Full 开发时获取仓库并选择板卡
 

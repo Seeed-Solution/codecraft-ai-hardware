@@ -419,6 +419,44 @@ The `lite-test-aarch64-macos` workflow artifact contains the CLI, `kit.zip`,
 reviewing its checksums. A test artifact cannot supply either release
 candidate to the signed draft phase.
 
+### Qualify the standalone x64 preview ZIPs
+
+[Native Lite preview ZIPs](../../.github/workflows/lite-preview.yml) is a
+read-only producer. Its push trigger is limited to changes to the preview
+workflows or their SDK action on `codex/lite-integration`. Each native job
+uses a fresh GitHub-hosted runner. Linux runs on Ubuntu 22.04 and Windows
+runs on Server 2022. The host is the development computer. The SDK target
+remains ESP32-S3. These jobs do not use release credentials, sign an index
+for distribution or publish a release.
+
+For a push that matches these paths, use `[windows-only]` or `[linux-only]`
+in the head commit message to limit the host. With `[probe]` the workflow
+runs a diagnostic Sticky display comparison on each selected host without
+producing a distributable ZIP. Omit it for the complete comparison. A manual
+run can select the host once the workflow exists on the default branch.
+
+For each selected host, the [native workflow](../../.github/workflows/lite-native.yml)
+builds the CLI and verification executables together. The same CLI bytes
+must be used for all captures and the final assembly. The eight parallel
+groups distribute all 33 candidate profiles. Every profile must match its
+Full reference, pass an observable edit and reuse unchanged results. The
+assembly job requires the exact profile set and verifies the saved inputs
+against fresh exports and the pinned toolchain. It tests the combined kit,
+selects the standalone Sticky display kit, writes each ZIP twice, compares
+the digests and runs the offline registry comparison with a test key.
+Finally it extracts both ZIPs, verifies their catalogs and CLIs, and builds
+and verifies a Sticky factory image without activating ESP-IDF.
+
+Review only the `lite-preview-Linux` and `lite-preview-Windows` results of
+successful host jobs. The producer binaries and intermediate checkpoints
+are temporary CI inputs. Do not attach them to a release. Before publishing
+an authorized preview, verify the final artifact against the job receipts,
+include corresponding source information and notices, and pin each ZIP,
+catalog and CLI in the [agent setup guide](agent-client-setup.md#prepare-the-lite-preview).
+Use a versioned pre-release tag on the integration branch. Re-download and
+compare the published bytes. Existing applications keep their original CLI
+and locks. If a release must be corrected, use a new tag and new pins.
+
 ### Review a release candidate
 
 The manual [Lite release workflow](../../.github/workflows/lite-release.yml)

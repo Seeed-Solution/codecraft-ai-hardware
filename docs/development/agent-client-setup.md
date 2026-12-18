@@ -18,11 +18,11 @@ instructions rather than a client certification matrix.
 The agent performs these steps. The user can give just a repository URL, a
 board and a goal. Preserve the requested owner and the entire branch name,
 including slashes. For this preview, a GitHub URL ending in
-`/tree/feat/v0.5/upstream-cli-release` selects the following checkout.
+`/tree/codex/lite-integration` selects the following checkout.
 Reuse a matching checkout if present. Otherwise clone into a new directory.
 
 ```sh
-git clone --single-branch --branch feat/v0.5/upstream-cli-release https://github.com/Links17/codecraft-ai-hardware.git
+git clone --single-branch --branch codex/lite-integration https://github.com/Seeed-Solution/codecraft-ai-hardware.git
 cd codecraft-ai-hardware
 git status --short --branch
 ```
@@ -62,11 +62,10 @@ route before a large installation. Leave unresolved requirements open.
   when supplied and compatible. A per-board or single-profile kit can suffice.
   Check its bundled CLI's help after verification. A version string alone
   cannot establish which commands the kit supports.
-- On macOS arm64 with no other trusted source selected, use the
-  [pinned Mac preview](#prepare-the-mac-preview) for a matching ESP32-S3
-  project and output. The user need not name Lite. Both kits include the
-  CLI and support offline setup and factory images on eligible profiles.
-  No global CLI, Rust, full ESP-IDF installation or `trust.json` is required.
+- On macOS arm64, Windows x64 or Linux x64 with no other trusted source
+  selected, use the [pinned offline kits](#prepare-the-lite-preview) for a
+  compatible ESP32-S3 profile and output. The agent selects one ZIP. No
+  preinstalled CLI, Rust, full ESP-IDF or registry configuration is needed.
 - If the host, Target or scope does not fit, report the reason and explain
   the additional installation size before selecting Full. Follow the
   [normal workflow](application-workflow.md#esp-idf-lite) for an appropriate
@@ -75,7 +74,8 @@ route before a large installation. Leave unresolved requirements open.
 
 ### Use a current local kit
 
-This workflow applies to Mac Lite Preview 2 and compatible local kits.
+This workflow applies to the pinned preview and compatible local kits.
+For Windows use the [PowerShell steps](#windows-x64) below.
 Keep the pristine kit for recovery. Use its independently trusted
 `kit.json` SHA-256 as `PIN` and the absolute unpacked kit directory as
 `KIT`. Verify the archive before
@@ -131,41 +131,66 @@ the digest and the write range. A factory image can overwrite persistent
 data, including settings. Report hardware testing separately. Never flash
 or publish on a build request.
 
-### Prepare the Mac preview
+### Prepare the Lite preview
 
-Use a trusted copy of this guide and [Links17 Mac Lite Preview 2](https://github.com/Links17/codecraft-ai-hardware/releases/tag/lite-macos-arm64-preview.2).
-The bundled CLI has an ad hoc signature and no Apple notarization. Stop
-on any security prompt, download failure or digest mismatch. Keep system
-protections enabled. Preview 1 lacks automatic setup and factory output.
-Keep existing projects paired with their locked CLI.
+Use the following pins from a trusted checkout of `codex/lite-integration`.
+[Lite Preview 3](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/tag/lite-preview.3) contains standalone ZIPs. The
+macOS arm64 assets are identical to Apple Silicon Preview 2. They have an
+ad hoc signature and no Apple notarization. The Windows binaries do not
+carry a CodeCraft Authenticode signature. Keep OS protections enabled and
+stop on any warning, unsupported host, failed check or transfer failure.
 
-Choose a single download. For reTerminal Sticky display development set
-`PROFILE=reterminal-sticky--epd_hello` to select the [display kit](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip).
-Other matching profiles use the [multi-device kit](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip), for example
-`PROFILE=sensecap-watcher--display_color_bars`. Check the actual components
-first. A display example alone does not provide live weather data.
+Pick the exact profile first. For `reterminal-sticky--epd_hello`, use only
+the display ZIP. For other eligible profiles, including
+`sensecap-watcher--display_color_bars`, use the multi-device ZIP. Confirm the
+actual components and output before choosing. A display alone cannot fetch
+live weather. Do not pass a GitHub release URL to the registry client.
 
-Set `PROFILE` in the shell and run this block from the reference root.
-To use an existing matching ZIP, set `ARCHIVE` to its absolute path.
-When offline, stop if that file is missing. The following block checks
-the archive before extraction and both the catalog and CLI before
-execution. It only lists profiles.
+Set `ARCHIVE` (PowerShell `$env:ARCHIVE`) to the absolute path of an
+existing ZIP for local use. If downloads are disallowed, stop unless this
+file exists. Keep the ZIP, kit and application in separate locations.
+
+#### macOS arm64 and Linux x64
+
+Set `PROFILE` in the shell, for example `PROFILE=reterminal-sticky--epd_hello`.
+The block checks the ZIP before extraction,
+then verifies the catalog and executable before listing profiles. Use
+native Apple Silicon or a glibc-based x86-64 Linux host. The Linux kit was
+tested on Ubuntu 22.04.
 
 ```sh
 (
   set -eu
-  test "$(uname -s)" = Darwin && test "$(uname -m)" = arm64 || exit 1
   umask 077
-  case "${PROFILE:?Select a matching profile first}" in
-    reterminal-sticky--epd_hello)
-      URL=https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) host=macOS-arm64 ;;
+    Linux-x86_64) host=Linux-x64 ;;
+    *) echo "Unsupported host" >&2; exit 1 ;;
+  esac
+  case "$host/${PROFILE:?Select a matching profile first}" in
+    macOS-arm64/reterminal-sticky--epd_hello)
+      URL=https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip
       ZIP_SHA=9a64f8d3e4209c93af08b99c1fbbef0f09f134fdeb4ea312a67c19da310d0361
       PIN=bcfbb03c000c29c7109cd9bd9e17ec4b6254a9604464cab9c10a33c287c60c04
+      CLI_SHA=5b8741614e3711581521955e5a90ad2575aa6edbad0bcd6fd1073751894eb46a
       ;;
-    *)
-      URL=https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip
+    macOS-arm64/*)
+      URL=https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-macOS-arm64.zip
       ZIP_SHA=c573fd1205b3f3e0aca75e8033d3f3ef202e323a037ae82076034a49a9f16f2d
       PIN=2e8946b8558b59b6067f7c34d6dce7efa944ee74d0192a0790cae5235d04f4a2
+      CLI_SHA=5b8741614e3711581521955e5a90ad2575aa6edbad0bcd6fd1073751894eb46a
+      ;;
+    Linux-x64/reterminal-sticky--epd_hello)
+      URL=https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Linux-x64.zip
+      ZIP_SHA=efeca33f75f855a6f3afd430b20bcd989741e32cccb650d39f0e1f73dc24609d
+      PIN=64326781b754f15eb2d67d05f5f54a0a25ce9a6f856236b0129e0f30a34a063d
+      CLI_SHA=a72039e97532195831d941bbac9a7b1cd0e7129c3b6634385f335d75bde41153
+      ;;
+    Linux-x64/*)
+      URL=https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Linux-x64.zip
+      ZIP_SHA=80073d9f2ed2e982bcc868ed6cbdd3ffd5fbb61e01a4af0b9eabc86cc0eac493
+      PIN=a030e13833bec2bcab059107317a29e4f362455b624932bab794cecd73eca6e4
+      CLI_SHA=a72039e97532195831d941bbac9a7b1cd0e7129c3b6634385f335d75bde41153
       ;;
   esac
   WORK="$(mktemp -d "$HOME/CodeCraft-Lite.XXXXXX")"
@@ -175,18 +200,20 @@ execution. It only lists profiles.
   else
     curl -q --fail --location --proto '=https' --proto-redir '=https' --retry 2 --output kit.zip "$URL"
   fi
-  printf '%s  %s\n' "$ZIP_SHA" kit.zip | shasum -a 256 -c -
+  verify_sha256() {
+    if test "$host" = Linux-x64; then sha256sum -c -; else shasum -a 256 -c -; fi
+  }
+  printf '%s  %s\n' "$ZIP_SHA" kit.zip | verify_sha256
   unzip -q kit.zip -d kit
   cd kit
-  printf '%s  %s\n' 5b8741614e3711581521955e5a90ad2575aa6edbad0bcd6fd1073751894eb46a codecraft "$PIN" kit.json | shasum -a 256 -c -
+  printf '%s  %s\n' "$CLI_SHA" codecraft "$PIN" kit.json | verify_sha256
   printf 'KIT=%s\nPIN=%s\n' "$PWD" "$PIN"
   ./codecraft lite kit list --kit . --sha256 "$PIN"
 )
 ```
 
 Set `KIT` and `PIN` to the printed values. Use the bundled CLI by absolute
-path. From the reference root, run discovery and context for the selected
-Target, example and variant. For example, to inspect Sticky before building:
+path from the reference root. For example, inspect Sticky with these commands.
 
 ```sh
 CLI="$KIT/codecraft"
@@ -196,12 +223,89 @@ CLI="$KIT/codecraft"
 
 Match the exact profile in `data.profiles`. Read the selected export's
 AGENTS.md and bindings. Check its captured dependencies and report any
-missing capabilities. **Stop here for a plan-first request.**
+missing capabilities. **Stop here for a plan-first request.** For authorized
+setup and builds, use the [local kit commands](#use-a-current-local-kit)
+with the selected `PROFILE`, `KIT` and `PIN`.
+
+#### Windows x64
+
+Use 64-bit PowerShell on x64 Windows with `curl.exe` and `tar.exe`.
+The Windows kit was tested on Windows Server 2022. Use short writable
+paths. Replace the example profile and context below
+when targeting another device. Check the return code of each command.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or
+    -not [Environment]::Is64BitProcess -or $env:OS -ne 'Windows_NT') {
+    throw 'Windows x64 required'
+}
+$ProfileId = 'reterminal-sticky--epd_hello'
+if ($ProfileId -eq 'reterminal-sticky--epd_hello') {
+    $Url = 'https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Windows-x64.zip'
+    $ZipSha = 'f695e81acad257803364ebc82008674b3f2ab844ffc7ecaf5d76564ab9d5bf5a'
+    $Pin = '0642f57c184f710ba4abeab8f7a2d1c78cf43f1ba86fb078285fd36609ac5fd7'
+} else {
+    $Url = 'https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Windows-x64.zip'
+    $ZipSha = 'ed5158bdbc89201847c4730a7bf4756032bcd97a530e9eb7b1657deb95c3b9b4'
+    $Pin = 'd6e2feab13697416beb32fb09930fdf23def56625089e9db53e5fb4b21b10fd5'
+}
+$CliSha = '7b67dc271ea49cb239024e6ee6698922b657793487b3126d3d5e509c642b1a74'
+$Work = Join-Path $HOME ("cc-" + [IO.Path]::GetRandomFileName())
+New-Item -ItemType Directory -Path $Work | Out-Null
+$Zip = Join-Path $Work 'kit.zip'
+$Kit = Join-Path $Work 'kit'
+if ($env:ARCHIVE) {
+    Copy-Item -LiteralPath $env:ARCHIVE -Destination $Zip
+} else {
+    curl.exe -q --fail --location --proto '=https' --proto-redir '=https' --retry 2 --output $Zip $Url
+    if ($LASTEXITCODE) { throw 'Download failed' }
+}
+if ((Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $ZipSha) { throw 'ZIP mismatch' }
+New-Item -ItemType Directory -Path $Kit | Out-Null
+tar.exe -xf $Zip -C $Kit
+if ($LASTEXITCODE) { throw 'Extraction failed' }
+$Cli = Join-Path $Kit 'codecraft.exe'
+$Catalog = Join-Path $Kit 'kit.json'
+if ((Get-FileHash -LiteralPath $Catalog -Algorithm SHA256).Hash -ne $Pin) { throw 'Catalog mismatch' }
+if ((Get-FileHash -LiteralPath $Cli -Algorithm SHA256).Hash -ne $CliSha) { throw 'CLI mismatch' }
+& $Cli lite kit list --kit $Kit --sha256 $Pin
+if ($LASTEXITCODE) { throw 'Profile inspection failed' }
+& $Cli discover --platform esp-idf
+if ($LASTEXITCODE) { throw 'Discovery failed' }
+& $Cli context --target esp-idf/reterminal-sticky --example epd_hello --task build
+if ($LASTEXITCODE) { throw 'Context failed' }
+```
+
+Read the selected Device and exported AGENTS.md. Check the exact profile,
+components and requested artifact. **Stop here for a plan-first request.**
+When authorized to build, continue in the same shell. Choose an application
+workspace outside the kit. Stop after setup if only preparing an environment.
+
+```powershell
+$App = Join-Path $Work 'app'
+Copy-Item -Recurse -LiteralPath (Join-Path $Kit "examples/$ProfileId") -Destination $App
+& $Cli setup --project $App --auto --kit $Kit --sha256 $Pin
+if ($LASTEXITCODE) { throw 'Setup failed' }
+& $Cli verify-project $App
+if ($LASTEXITCODE) { throw 'Verification failed' }
+```
+
+For a requested factory image, use a fresh output path. Confirm the build,
+firmware and separate verification statuses as in the local kit procedure.
+
+```powershell
+$Ready = Join-Path $Work 'ready'
+& $Cli build-project $App --firmware factory --output $Ready
+if ($LASTEXITCODE) { throw 'Build failed' }
+& $Cli firmware verify --root $App $Ready
+if ($LASTEXITCODE) { throw 'Image verification failed' }
+```
 
 ### Implement the selected application
 
-Follow [the local kit steps](#use-a-current-local-kit) with the verified
-`KIT`, `PIN` and selected `PROFILE`. For requested Git tracking, inspect
+Use the application created by the [local kit steps](#use-a-current-local-kit)
+or the [Windows steps](#windows-x64). For requested Git tracking, inspect
 the copied application's Git state and ignore rules. Initialize its own
 repository, record a reviewed baseline and create a branch before editing.
 Keep binaries, credentials, the SDK and other examples out of commits.

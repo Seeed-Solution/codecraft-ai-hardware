@@ -95,13 +95,15 @@ require the user to name a backend, package, example or Skill.
   inputs **and requested output** to the verified CLI and profile. Prefer a
   supplied [current local kit](docs/development/agent-client-setup.md#use-a-current-local-kit)
   when compatible. If no other source was selected and downloads are allowed,
-  use [Mac Lite Preview 2](docs/development/agent-client-setup.md#prepare-the-mac-preview)
-  on macOS arm64 for compatible application BINs and factory images. Download
-  only the [Sticky display ZIP](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip)
-  for `esp-idf/reterminal-sticky` + `epd_hello`. Use the [multi-device ZIP](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip)
-  for other matching profiles. Follow the guide's independent ZIP, catalog
-  and CLI pins before running the bundled CLI. Use `setup --auto` with the
-  verified kit and the exact project export. Do not substitute Preview 1.
+  select the [Lite Preview 3 release](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/tag/lite-preview.3)
+  for a compatible ESP32-S3 application BIN or factory image. Choose the
+  exact development host from the [download table](README.md#start-with-a-board-and-an-idea)
+  (macOS arm64, Windows x64 or Linux x64). Download only the Sticky display
+  ZIP for `esp-idf/reterminal-sticky` + `epd_hello`. Use the multi-device ZIP
+  for other matching profiles. Follow the [independent pins and host commands](docs/development/agent-client-setup.md#prepare-the-lite-preview)
+  before running the bundled CLI. Use `setup --auto` with the verified kit
+  and the exact project export. The Mac files retain Preview 2 hashes.
+  Do not use a Release URL as a signed registry or substitute Preview 1.
 - If no trusted profile fits, explain the missing capability and the expected
   installation cost before selecting Full. Never silently install Full after
   a Lite failure. A request for a flashable image stops at verified artifacts

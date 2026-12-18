@@ -14,7 +14,7 @@ Give your coding agent the repository link, board and goal. For this preview,
 keep the branch in the URL. For example, send the following request.
 
 ```text
-Get the resources from https://github.com/Links17/codecraft-ai-hardware/tree/feat/v0.5/upstream-cli-release
+Get the resources from https://github.com/Seeed-Solution/codecraft-ai-hardware/tree/codex/lite-integration
 Read README.md and AGENTS.md, prepare the environment and install the required Skills.
 I have a SenseCAP Watcher and want a desktop weather display.
 Help me refine the requirements against the hardware before implementation.
@@ -23,14 +23,22 @@ Track the application in Git and use a feature branch.
 
 **Agents** must read [AGENTS.md](AGENTS.md) and follow the
 [first-run guide](docs/development/agent-client-setup.md#first-run-from-a-repository-link)
-before installing a CLI or SDK. For compatible ESP32-S3 projects on Apple
-Silicon, the agent can download **one** [Mac Lite Preview 2](https://github.com/Links17/codecraft-ai-hardware/releases/tag/lite-macos-arm64-preview.2)
-kit and [verify its hashes](docs/development/agent-client-setup.md#prepare-the-mac-preview)
-before running the bundled CLI. No registry configuration or full ESP-IDF
-installation is needed.
+before installing a CLI or SDK. For a compatible ESP32-S3 application,
+choose **one** offline kit from [Lite Preview 3](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/tag/lite-preview.3).
+Pick the display kit for reTerminal Sticky `epd_hello` alone. For Watcher
+and other matching profiles, the multi-device kit includes 33 profiles
+across 30 examples and 8 devices. [Verify the ZIP, catalog and CLI](docs/development/agent-client-setup.md#prepare-the-lite-preview)
+before running it. No prior ESP-IDF installation or registry is needed.
 
-- [Sticky display ZIP (33.76 MiB)](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) for reTerminal Sticky `epd_hello` only.
-- [Multi-device ZIP (62.43 MiB)](https://github.com/Links17/codecraft-ai-hardware/releases/download/lite-macos-arm64-preview.2/CodeCraft-Lite-macOS-arm64.zip) for 33 profiles across 8 devices, including Watcher and the other Sticky examples.
+| Development host | Sticky display | Multi-device |
+| --- | --- | --- |
+| macOS arm64 | [ZIP · 33.76 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-macOS-arm64.zip) | [ZIP · 62.43 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-macOS-arm64.zip) |
+| Windows x64 | [ZIP · 39.39 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Windows-x64.zip) | [ZIP · 69.19 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Windows-x64.zip) |
+| Linux x64 | [ZIP · 37.35 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Sticky-Display-Linux-x64.zip) | [ZIP · 67.09 MiB](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/CodeCraft-Lite-Linux-x64.zip) |
+
+Windows and Linux are development hosts. All kits target ESP32-S3.
+The Mac ZIPs retain the original Preview 2 bytes.
+[Checksums](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/SHA256SUMS) · [Source and third-party notices](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/download/lite-preview.3/Lite-sources-and-notices.zip)
 
 **Need a flashable factory image?** Tell your agent the board and the
 desired output. Matching profiles support offline setup and generation of
@@ -84,8 +92,8 @@ Full below.
 For an existing reTerminal Sticky C project on Apple Silicon, the experimental
 [local Lite source build](docs/development/lite-source.md) can select a signed
 dependency set and compile the application's own sources and BSP. It requires a
-matching development CLI, local registry and trusted public key. The Preview 2
-ZIPs lack this workflow.
+matching development CLI, local registry and trusted public key. These offline
+ZIPs do not include the source registry.
 
 ### 1. Get the repository and select your board for Full development
 

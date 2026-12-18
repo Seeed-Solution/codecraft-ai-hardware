@@ -19,13 +19,13 @@ For new ESP-IDF projects, check the reference AGENTS.md first-run instructions
 before installing a global CLI or Full SDK. For an eligible pinned Release kit,
 download and verify it as directed there. Use its bundled executable and the
 [offline kit workflow](../../docs/development/application-workflow.md#use-a-verified-offline-kit).
-For a Mac Release ZIP, use the download URL and independent pins from the
+For any of the pinned Release ZIPs, use the download URL and independent pins from the
 reference checkout. Match the exact target, example and variant. For a
 plan-first request, list profiles and stop before binding. Preview 1
 (`lite-macos-arm64-preview.1`) can only prepare the kit and list profiles
 without building. Its first `lite kit start` compiles an application BIN.
 
-For Preview 2 or a current local kit, verify the catalog against a trusted
+For Preview 2, Preview 3 or a current local kit, verify the catalog against a trusted
 independent SHA-256 pin and the bundled executable against the catalog
 before running it. Use the verified CLI throughout. Check `setup --help`
 for `--auto` and `build-project --help` for `--firmware`. Match the exact
