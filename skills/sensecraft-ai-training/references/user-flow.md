@@ -62,6 +62,12 @@ flowchart TD
 
 - A deployment target is not a capture choice. Never combine the source
   question with authentication, links, class setup or training commands.
+- Every enumerable step (source, desired result, plan agreement, ready to
+  record, stop/continue batch, boxes reviewed, source switch, firmware flash,
+  upload, deploy, plan/address/destructive confirmation) is a structured
+  clickable question (`AskQuestion` in Grok Build), never a prose list or
+  "reply 1" / "tell me when done"; one decision per question, options in the
+  user's language.
 - For a cup project, after the source is known, clarify whether the user
   needs to know if a cup is present, which kind it is, or where it is.
   Design the groups or boxes from that answer. On Watcher, Grove Vision AI V2

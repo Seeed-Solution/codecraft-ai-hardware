@@ -15,17 +15,34 @@ Read [the user flow](references/user-flow.md) before planning or executing.
 Guide the conversation in the user's language. Keep task selection, label
 design, file organization and training with the agent.
 
+**Choices are clickable, never prose.** Whenever the next step has
+enumerable options — capture source, what the device should report, plan
+agreement, ready to record / camera visible, stop or continue a batch,
+boxes reviewed, switching source, flashing firmware, uploading (both when
+already signed in and after giving an approval link), text-only training,
+deploying, deploy/firmware plan approval, default device address, stopping
+or deleting a job — present it with the host's structured question tool
+(`AskQuestion` in Grok Build; the equivalent multiple-choice UI in other
+clients), not as a numbered or bulleted list in a paragraph and never as
+"reply 1/2/3" or "tell me when done". Give 2-4 short options in the user's
+language, recommended or most likely first, one decision per question. End
+the turn on the question; do not also continue with commands. Use plain
+text only when the client has no structured question tool. Free-form input
+is only for open values (a file path, custom label/model name, or
+unstructured symptom description).
+
 ## 1. Choose the source first
 
-For a new image dataset or model, if the source is unknown, ask **only**
-whether to use the computer webcam or the device camera (name the user's
-device when known). Mention that existing photos can also be used, and that
-the agent can synthesize simple samples or fetch web photos into the groups.
-For a
-sound model, ask the same about the computer microphone or the device
-microphone (XIAO ESP32S3 Sense or ReSpeaker; reCamera Pro uses the computer
-microphone). **End the turn.** Do not log in, start a server, access a camera
-or microphone, open a page, or choose labels or a training method yet.
+For a new image dataset or model, if the source is unknown, ask it as one
+structured question and nothing else (no labels, plan or commands) with
+these options, naming the user's device when known: its camera; the
+computer webcam; "I have photos" (existing photos); "You generate/fetch
+them" (synthetic or web samples). For a sound model, ask the same with the
+device microphone (XIAO ESP32S3 Sense or ReSpeaker; reCamera Pro uses the
+computer microphone), the computer microphone, existing recordings, and
+synthetic/web sounds. **End the turn.** Do not log in, start a server,
+access a camera or microphone, open a page, or choose labels or a training
+method yet.
 
 - Owning, connecting or targeting a Watcher does not select its camera.
   Reuse an explicit choice or supplied dataset. If the user changes the
@@ -40,10 +57,11 @@ or microphone, open a page, or choose labels or a training method yet.
 
 ## 2. Design the dataset from the desired result
 
-Use the stated goal. If ambiguous, ask one practical question about what the
-device should report, not which algorithm or classes the user wants. A request
-to recognize a cup alone does not settle whether to report presence, distinguish
-kinds of cups, or locate each cup.
+Use the stated goal. If ambiguous, ask one structured question about what
+the device should report, not which algorithm or classes the user wants,
+with options: whether the target is present; which kind it is; where it is
+or how many there are. A request to recognize a cup alone does not settle
+that choice.
 
 - **Presence of an object** on a detection-capable camera (Watcher `37`,
   Grove Vision AI V2 `36`, A1102 `41`): plan object boxes (`detect-images`).
@@ -70,7 +88,8 @@ kinds of cups, or locate each cup.
 
 Explain the proposed groups, what goes into each and how many usable images
 are needed, in everyday language. Check the target's training support before
-collecting. Get agreement on the plan, then wait for readiness to capture.
+collecting. Get agreement with a structured question (start as planned /
+adjust the groups / stop here), then wait for readiness to capture.
 Respect planning-only requests. Do not force a different task to fit the CLI.
 
 **Framing (especially Watcher):** the camera is wide-angle, so objects look
@@ -103,8 +122,10 @@ approved private `WORKDIR`.
 
 If the selected source is inaccessible, say exactly what is missing and ask
 for one action or observable detail, such as the version shown on the device.
-If no direct path is available, pause and ask whether to use another source.
-Never switch without the user's answer.
+If no direct path is available, pause and ask with a structured question
+which other source to use (computer camera/microphone, existing files,
+agent-generated or web samples, stop here). Never switch without the
+user's answer.
 
 ### Local photo preview
 
@@ -155,8 +176,9 @@ python3 scripts/train_cli.py flash-firmware --device "$DEVICE_ID" --port "$PORT"
 
 `FW_TASK` is `image` or `audio` (from `firmware_required.task`; it only
 matters for XIAO ESP32S3 Sense, ReSpeaker is always `audio`). If it reports
-`up_to_date`, nothing is needed. Otherwise explain the update and, after the
-user agrees, run it with `--confirm-flash`. During a collection add
+`up_to_date`, nothing is needed. Otherwise explain the update and ask with a
+structured question (flash it now / not now); only after agreement run it
+with `--confirm-flash`. During a collection add
 `--dataset-dir "$WORKDIR/dataset"` so the running page picks the device up
 again; do not stop `collect-serve`. If the XIAO or ReSpeaker port no longer
 matches or esptool cannot connect, ask the user to hold BOOT while
@@ -166,10 +188,14 @@ and stop.
 The page is a view only: it has no buttons for shooting, grouping, importing,
 training or deleting, so nothing on it can fight your chat guidance. The
 computer camera or microphone starts by itself; for existing photos copy the files into the
-group folders yourself. Tell the user to only move the object or camera as
-the page prompts. When the user can see the picture, record continuously into
-the current group with `collect-record` (computer and device sources alike).
-The page tells them to turn, tilt, and move while it skips duplicate frames.
+group folders yourself. After sharing the URL, ask with a structured
+question whether the live view is visible and ready to record (start
+recording / cannot see the camera / switch source). Tell the user to only
+move the object or camera as the page prompts. When ready, record
+continuously into the current group with `collect-record` (computer and
+device sources alike), then ask with a structured question when to stop
+(stop and check / keep recording). The page tells them to turn, tilt, and
+move while it skips duplicate frames.
 
 ```bash
 python3 scripts/train_cli.py collect-record --dataset-dir "$WORKDIR/dataset" --group "$LABEL" --on
@@ -236,8 +262,9 @@ draw:
    It converts fractions to pixels, validates every box, and saves the same
    sidecars the page uses; rerunning replaces your earlier boxes.
 3. Ask the user to open the photos on the page and only fix, move or delete
-   wrong boxes and add missed ones. Report the counts from the missing list;
-   images still listed there have no box yet.
+   wrong boxes and add missed ones, with a structured question (boxes look
+   good, continue / I edited boxes, re-check / shoot more photos). Report the
+   counts from the missing list; images still listed there have no box yet.
 
 Never invent boxes on photos you have not looked at, and never pass a photo
 you judge unusable: say so in chat and shoot another frame instead. A box is
@@ -272,14 +299,16 @@ approval link right away:
    samples. Show the proposed model name, labels and target device. Give the
    `verification_url` unchanged and say: open it to upload, or ignore it to
    keep everything local.
-3. **End the turn.** Opening the link and approving it is the consent to
-   upload. When the user returns, run `auth init --resume`; on success run
-   the saving steps below without asking again. If the user declines, or the
-   link expired before approval, do not upload; offer a new link only when
-   the user asks to upload.
+3. Present a structured question (I authorized, upload now / keep it local
+   only) and **end the turn**. Opening the link and approving it is the
+   consent to upload. When the user picks upload, run `auth init --resume`;
+   on success run the saving steps below without asking again. If the user
+   picks local only, or the link expired before approval, do not upload;
+   offer a new link only when the user asks to upload.
 
-If authorization is already valid, ask the single upload question instead and
-wait for the answer. For detection, give the link in the same way right after
+If authorization is already valid, ask the single upload question as a
+structured question (upload to SenseCraft / keep it local only) and wait
+for the answer. For detection, give the link in the same way right after
 your boxes are drawn and the user is asked to check them.
 
 ## 4. Train only the agreed task
@@ -364,9 +393,10 @@ authorization to upload and train or convert. `OBJECT` is the agreed object labe
    Do not tell the user to find, deploy or download the model on the website
    unless they ask how to view it there.
 4. **Deploy** only when the user asks to put the model on the device, or
-   accepts your one-line offer after saving. Every route first prints a plan
-   and writes nothing; run the confirmed form only after the user approves
-   that plan.
+   accepts your one-line offer after saving (ask that offer as a structured
+   question, not prose). Every route first prints a plan and writes
+   nothing; run the confirmed form only after the user approves that plan
+   (deploy now / not now, as a structured question).
    - **Serial devices** (Watcher `37`, Grove Vision AI V2 `36`, A1102 `41`,
      XIAO ESP32S3 Sense `32`, ReSpeaker `52`): flashing is a device write.
      Confirm the device and its serial `PORT`, and stop any `collect-serve`
