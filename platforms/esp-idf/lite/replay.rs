@@ -41,10 +41,29 @@ fn tool(compiler: &Path, build: &Path, name: &str, args: &[String]) -> Result<()
             cmd.env(key, v);
         }
     }
-    let out = cmd
-        .args(args)
-        .output()
-        .with_context(|| format!("Run staged {name}"))?;
+    // In a multi-profile installation, repeated absolute SDK paths can
+    // exceed the Windows CreateProcess command-line limit. Give the GCC
+    // driver a private response file, also for the link step. Keep it
+    // alive through the child and use distinct files for parallel units.
+    #[cfg(windows)]
+    let _response = if matches!(name, "gcc" | "g++") {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new_in(build)?;
+        file.write_all(headers::gcc_response(args)?.as_bytes())?;
+        let relative = file
+            .path()
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("Invalid response filename")?;
+        cmd.arg(format!("@{relative}"));
+        Some(file)
+    } else {
+        cmd.args(args);
+        None
+    };
+    #[cfg(not(windows))]
+    cmd.args(args);
+    let out = cmd.output().with_context(|| format!("Run staged {name}"))?;
     ensure!(
         out.status.success(),
         "Lite {name} failed ({}): {}",

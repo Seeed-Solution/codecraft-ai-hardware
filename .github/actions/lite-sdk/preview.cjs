@@ -158,7 +158,8 @@ function verify() {
     const checked = run(bundled, 'lite', 'kit', 'check', ...args)
     assert.equal(checked.status, 'passed')
     assert.equal(checked.profile_count, count)
-    const app = join(work, 'app' + count)
+    // Include a path with spaces in the post-extraction consumer check.
+    const app = join(work, 'Lite app ' + count)
     const ready = join(work, 'ready' + count)
     fs.cpSync(join(fresh, 'examples', sticky), app, {recursive: true})
     const installed = run(bundled, 'setup', '--project', app, '--auto', ...args)

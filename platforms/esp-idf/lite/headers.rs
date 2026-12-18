@@ -117,6 +117,29 @@ pub(crate) fn gcc_words(text: &str) -> Option<Vec<String>> {
     shlex::split(&text.replace("\r\n", "\n"))
 }
 
+// GCC @file arguments use backslash escaping inside double quotes. Quote
+// every argument independently. Never let a supplied argument introduce
+// another response file. The caller has already validated the recipe.
+#[cfg(any(windows, test))]
+pub(crate) fn gcc_response(args: &[String]) -> Result<String> {
+    let mut text = String::new();
+    for arg in args {
+        ensure!(
+            !arg.starts_with('@') && !arg.contains(['\0', '\r', '\n']),
+            "Invalid GCC response argument"
+        );
+        text.push('"');
+        for ch in arg.chars() {
+            if matches!(ch, '\\' | '"') {
+                text.push('\\');
+            }
+            text.push(ch);
+        }
+        text.push_str("\"\n");
+    }
+    Ok(text)
+}
+
 // Ninja emits native separators in Windows compile_commands.json. A
 // POSIX shell lexer would consume them as escapes. Preserve the escaped
 // quotes around values such as IDF_VER. The result is still validated

@@ -129,3 +129,23 @@ fn cmake_variant_requires_one_exact_value_with_either_native_newline() {
     )
     .is_err());
 }
+
+#[test]
+fn windows_response_preserves_long_compiler_and_linker_arguments() {
+    use super::lite::headers::{gcc_response, gcc_words};
+    let mut args = vec![
+        r#"-DIDF_VER="v6.0.2""#.to_owned(),
+        "-Wl,--Map=D:/example folder/main.map".into(),
+        r"D:\directory with spaces\tail\".into(),
+        "D:/user's folder/测试/main.c".into(),
+        "-T".into(),
+        "sections.ld".into(),
+    ];
+    args.extend((0..600).map(|i| format!("-ID:/CodeCraft Lite/examples/respeaker-lite--audio_meter/.codecraft/lite-sdk/components/{i}/include")));
+    let text = gcc_response(&args).unwrap();
+    assert!(text.encode_utf16().count() > 32_767);
+    assert_eq!(gcc_words(&text).unwrap(), args);
+    for bad in ["@other.rsp", "a\0b", "a\r", "a\n-o"] {
+        assert!(gcc_response(&[bad.into()]).is_err());
+    }
+}
