@@ -272,8 +272,10 @@ pub fn merge(plan: &Path, out: &Path) -> Result<J> {
         );
         write(&out.join("manifest.json"), &manifest)?;
         adapter.image_verify(&out, &manifest)?;
+        // Advisory only and kept outside the signed manifest: it never changes the release bytes.
+        let warnings = platform::esp_idf::config_schema::advisories(&manifest["precheck_fields"]);
         Ok(
-            json!({"status":"passed","path":out,"manifest":manifest,"device_verification":"not_run"}),
+            json!({"status":"passed","path":out,"manifest":manifest,"device_verification":"not_run","warnings":warnings}),
         )
     })();
     if result.is_err() {

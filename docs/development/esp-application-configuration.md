@@ -39,6 +39,17 @@ device that provisions Wi-Fi later, must not be blocked by a required empty
 password. Other fields keep the author's declared `required`. Missing
 `required` is optional in this schema.
 
+Mark a field `"required": true` when the application cannot do its job without
+it. This is mandatory for every credential the application itself uses to call
+a third-party or private service (for example a DeepSeek, OpenAI or weather API
+key). The Hub flash dialog lets the installer proceed with an optional field
+left empty, which produces a device that flashes successfully and then fails at
+runtime. Only these stay optional: `wifi_ssid`, `wifi_password`, the four
+official keys above, and settings that have a usable `default`. Secret fields
+cannot declare a default, so a secret the application needs is always
+`required: true`. `firmware merge` reports a `warnings` entry for any other
+secret field that is not required; the warning never blocks the release.
+
 Official CodeCraft Hub applications that call the Device API still need the
 runtime keys `api_origin`, `device_eui`, `device_key` and `org_id`. Those keys
 may stay in `precheck_fields` so Hub can write them after flashing. Do not mark
