@@ -74,6 +74,33 @@ installer flash without it. This is separate from the optional official keys
 above. `firmware merge` lists every field that is not required and has no
 default under `warnings`; review each one.
 
+Muse Gadget firmware (built with the Muse Gadget SDK and uploaded as
+`muse-gadget.bin` with `muse_gadget: true`) follows the same rule. A Muse
+project also has an `app-config.json`; it declares the user's Muse SDK token as
+`sdk_token` with `"type": "string"`, `"secret": true` and `"required": true`,
+and no default or value, and the Hub flash block carries the same declaration in
+`precheck_fields`. Hub shows the token input only for this declaration;
+`muse_gadget: true` alone does not.
+
+Never compile the SDK token into the firmware: not through an
+`sdkconfig.sdk_token` fragment, `CONFIG_GADGET_SDK_TOKEN` or a source constant.
+Anyone who gets the image can read it. Build `muse-gadget.bin` without a token;
+the installer types the token in the Hub flash dialog and Hub writes it to the
+device after flashing, so it never goes into source, the released image or the
+manifest. `sensecraft-cli file upload --type 4`, `app create` and `app update`
+refuse a firmware that contains a high-confidence plaintext secret, including a
+full `mgst_` token. Do not hand-write `post_flash_config` for Muse: `app create` and `app update`
+read the app-config embedded in the firmware image, fill `post_flash_config` and
+any missing `precheck_fields` from it, and reject a firmware that does not
+declare `sdk_token` as a required secret. Muse firmware embeds the app-config
+by linking `codecraft_config` in shared-console mode, because the Muse console
+already reads the port; see
+[Shared console](esp-application-configuration.md#shared-console). Keep the
+Muse console's `>sdk_token=` command as well, so the token still arrives when
+Hub falls back to it. A Muse image built without the embedded app-config has not
+adopted this write path and falls back to the legacy `>sdk_token=` write. See the official Skill's `tool-blocks.md` for the complete
+Muse flash block.
+
 The CLI supplies development-device credentials and does not export the Device
 API origin. After an active profile exists, list the development device and run
 `device devkit key`. Browser login and `auth add` do not return a DeviceKey.

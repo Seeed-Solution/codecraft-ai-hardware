@@ -23,6 +23,33 @@ def test_configuration_protocol(tmp_path):
     subprocess.run([str(exe)], check=True)
 
 
+def _cjson_flags():
+    source = os.environ.get("CODECRAFT_CJSON_ROOT")
+    if source:
+        return ["-I" + source, str(Path(source) / "cJSON.c")]
+    return shlex.split(subprocess.check_output(
+        ["pkg-config", "--cflags", "--libs", "libcjson"], text=True))
+
+
+def test_shared_console_mode(tmp_path):
+    """共享串口模式：宿主固件（如 Muse Gadget SDK）自己读串口时，组件不能再装驱动或起读取任务。"""
+    stubs = tmp_path / "stubs"
+    for header in ["esp_err.h", "esp_random.h", "nvs.h", "nvs_flash.h", "sdkconfig.h",
+                   "driver/uart.h", "driver/uart_vfs.h", "driver/usb_serial_jtag.h",
+                   "driver/usb_serial_jtag_vfs.h", "freertos/FreeRTOS.h", "freertos/semphr.h",
+                   "freertos/task.h"]:
+        path = stubs / header
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#include "{HERE / "host_stubs.h"}"\n')
+    exe = tmp_path / "shared-console-cases"
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DCC_CONFIG_USB=0",
+                    "-I" + str(stubs), "-I" + str(SRC), "-I" + str(SRC.parent / "include"),
+                    str(HERE / "shared_console_cases.c"), str(SRC / "config.c"),
+                    str(SRC / "protocol.c"), *_cjson_flags(), "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+    subprocess.run([str(exe), "own"], check=True)
+
+
 def test_standalone_cmake_declaration_preflight(tmp_path):
     import json
 

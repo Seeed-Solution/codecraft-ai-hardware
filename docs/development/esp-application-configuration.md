@@ -106,6 +106,23 @@ settings across an upgrade requires a compatible layout and unchanged NVS
 sectors. This protocol does not itself authenticate a physically connected host
 or encrypt Flash.
 
+### Shared console
+
+Firmware that already reads its console with its own line reader (the Muse
+Gadget SDK does, for `>sdk_token=` and its bench commands) must not also run
+`codecraft_config_start()`: two tasks reading one port split each line between
+them, so neither receives it whole. Such firmware sets
+`CODECRAFT_CONFIG_SHARED_CONSOLE` and `CODECRAFT_CONFIG_FLASH_BAUD` before
+`project()` in its top-level `CMakeLists.txt`, keeps `app-config.json` in its
+project directory, and calls `codecraft_config_start_shared()` once storage is
+initialised. Its reader passes every complete line that starts with `{` to
+`codecraft_config_handle_line()`, which answers on stdout and returns `false` for
+a line that is not a request, so the firmware keeps its own commands. The
+component then installs no console driver and starts no task; the descriptor's
+`baud_rate` follows the configured UART console, or 115200 for USB
+Serial/JTAG. A reader that treats single bytes as commands must collect the
+whole `{` line before acting on any byte of it.
+
 ## Board bindings and acceptance
 
 | ESP-IDF Target | Application transport | Build variants |
