@@ -10,6 +10,7 @@ Use this reference when building speech recognition on a SenseCAP Watcher with E
 | [CMakeLists.txt](../assets/sensecap-watcher/main/CMakeLists.txt) | Application component requirements |
 | [idf_component.yml](../assets/sensecap-watcher/main/idf_component.yml) | Managed component versions |
 | [Kconfig.projbuild](../assets/sensecap-watcher/main/Kconfig.projbuild) | Wi-Fi, API origin, EUI and DeviceKey settings, all empty by default |
+| [sdkconfig.defaults.append](../assets/sensecap-watcher/sdkconfig.defaults.append) | Required configuration to append to the example defaults: 16384-byte main task stack and the large single-app partition table |
 | [device_auth.h](../assets/device_auth.h) | Device authorization header helper |
 
 Keep this firmware's behavior: microphone audio comes from the Watcher BSP (`bsp_audio_init()`, `bsp_audio_get_mic()`, `esp_codec_dev_read()`), and the wheel press comes from `bsp_knob_button_pressed()`. Do not reconfigure the codec, I2S channels or microphone gain in the application. Add application behavior around `run_session()` rather than replacing its protocol handling.
@@ -24,7 +25,7 @@ These steps run on the development workstation. The Watcher needs Wi-Fi with Int
    codecraft new --target esp-idf/sensecap-watcher --example mic_level --output projects/watcher-ptt-asr
    ```
 
-2. Inside the new workspace, set `EXAMPLE=devices/sensecap-watcher/targets/examples/mic_level`. Replace every file in `$EXAMPLE/main/` with the four files from `assets/sensecap-watcher/main/` in this skill, then copy `assets/device_auth.h` from this skill into `$EXAMPLE/main/`.
+2. Inside the new workspace, set `EXAMPLE=devices/sensecap-watcher/targets/examples/mic_level`. Replace every file in `$EXAMPLE/main/` with the four files from `assets/sensecap-watcher/main/` in this skill, then copy `assets/device_auth.h` from this skill into `$EXAMPLE/main/`. Append `assets/sensecap-watcher/sdkconfig.defaults.append` from this skill to `$EXAMPLE/sdkconfig.defaults` before the first `reconfigure`. If `$EXAMPLE/sdkconfig` already exists, delete it or apply the same values to it, because ESP-IDF does not re-read defaults into an existing `sdkconfig`.
 3. The export contains only the BSP files used by `mic_level`. Copy `bsp/include/bsp_knob.h` and `bsp/src/bsp_knob.c` from the same Target in the reference repository (`devices/sensecap-watcher/targets/`) into the same paths in the workspace. In `$EXAMPLE/bsp.cmake`, add `"src/bsp_knob.c"` to `CODECRAFT_BSP_SOURCES` and `esp_driver_pcnt` to `CODECRAFT_BSP_REQUIRES`.
 4. Activate the ESP-IDF version declared by the Target. Refresh the managed dependency lock and enter the device settings with the native tool. Use a build directory outside the workspace:
 
@@ -33,7 +34,7 @@ These steps run on the development workstation. The Watcher needs Wi-Fi with Int
    idf.py -C "$EXAMPLE" -B /tmp/watcher-ptt-asr-build menuconfig
    ```
 
-   Fill in **Watcher PTT ASR**. The values are saved to `$EXAMPLE/sdkconfig`, which the workspace ignores. Never commit `sdkconfig`, copy it into a package, or print the DeviceKey.
+   Fill in **Watcher PTT ASR**. For the API origin, reuse the value already configured on this workstation (`CODECRAFT_API_ORIGIN`, for example exported from `$CODECRAFT_WORKDIR/api-origin.env` when such a file exists); if none is configured, follow the [origin lookup](onboarding.md#obtain-the-api-origin) and ask for the environment's origin instead of guessing one. The values are saved to `$EXAMPLE/sdkconfig`, which the workspace ignores. Never commit `sdkconfig`, copy it into a package, or print the DeviceKey.
 5. Record the reviewed sources and build:
 
    ```sh
@@ -41,8 +42,13 @@ These steps run on the development workstation. The Watcher needs Wi-Fi with Int
    codecraft build-project .
    ```
 
-   If the build reports that the application does not fit the factory partition, add `CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y` to `$EXAMPLE/sdkconfig.defaults`, then lock and build again.
-6. Flash only with authorization for the identified board and port, following the device-test workflow. The Watcher may enumerate two USB serial ports; identify the ESP32-S3 port before flashing.
+6. Flash only with authorization for the identified board and port, following the device-test workflow. The Watcher enumerates two USB serial ports. Identify the ESP32-S3 port before flashing by trying each enumerated port:
+
+   ```sh
+   esptool --chip esp32s3 --port <port> chip-id
+   ```
+
+   Use the port that reports an ESP32-S3; do not flash the other port.
 
 ## Expected serial output
 
@@ -67,3 +73,4 @@ Releasing before the session is ready sends no audio. A press longer than 60 sec
 | `Session creation failed http=401` / `402` / `409` / `429` | Credentials, quota, an unfinished session on this device, or the creation rate limit; see [realtime limits](realtime.md#limits-quota-and-capture-integration) |
 | `session_error` with `invalid_ticket` | Ticket expired or was reused; press again to create a new session |
 | Transcripts never appear and every frame is silent | Use the Watcher BSP version that restores the microphone's right I2S slot after opening the codec |
+| A stack overflow in task main right after `idempotency_key=` | `CONFIG_ESP_MAIN_TASK_STACK_SIZE` is below 16384; apply the bundled `sdkconfig.defaults.append` and reconfigure |

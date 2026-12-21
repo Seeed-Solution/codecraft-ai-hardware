@@ -2,7 +2,7 @@
 name: codecraft-capabilities-asr
 description: Transcribe device audio with CodeCraft Gadgets Cloud using WAV file ASR/STT or realtime WebSocket streaming with partial/final results and session status queries. Use for CodeCraft MCU/Linux speech-recognition integration, transcription, or live captions; not for speech synthesis, two-way voice conversations, or speaker identification.
 metadata:
-  version: "4.1.0"
+  version: "4.2.0"
   api-version: "v1"
 ---
 
