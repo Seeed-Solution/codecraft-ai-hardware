@@ -287,24 +287,54 @@ pub fn validate(c: &J, files: &J) -> Result<J> {
         }
     }
     let api = &c["api"];
-    exact(api, &["version", "authorization", "routing", "operations"])?;
-    ensure!(
-        !s(&api["version"])?.is_empty()
-            && api["authorization"] == "Device"
-            && api["routing"] == "service-fixed",
-        "Invalid API binding"
-    );
+    let mut api_fields = BTreeSet::from(["version", "authorization", "routing", "operations"]);
+    if api.get("protocol").is_some() {
+        api_fields.insert("protocol");
+    }
+    ensure!(keys(api)? == api_fields, "Unexpected contract fields");
+    ensure!(!s(&api["version"])?.is_empty(), "Invalid API binding");
     ensure!(
         keys(&api["operations"])? == keys(&c["operations"])?,
         "API coverage mismatch"
     );
-    for b in obj(&api["operations"])?.values() {
-        exact(b, &["method", "path"])?;
-        ensure!(
-            ["GET", "POST"].contains(&s(&b["method"])?)
-                && s(&b["path"])?.starts_with("/deviceapi/"),
-            "Invalid API route"
-        );
+    let protocol = if let Some(value) = api.get("protocol") {
+        s(value)?
+    } else {
+        "http"
+    };
+    match protocol {
+        "http" => {
+            ensure!(
+                api["authorization"] == "Device" && api["routing"] == "service-fixed",
+                "Invalid API binding"
+            );
+            for b in obj(&api["operations"])?.values() {
+                exact(b, &["method", "path"])?;
+                ensure!(
+                    ["GET", "POST"].contains(&s(&b["method"])?)
+                        && s(&b["path"])?.starts_with("/deviceapi/"),
+                    "Invalid API route"
+                );
+            }
+        }
+        "mqtt" => {
+            ensure!(
+                api["authorization"] == "Broker" && api["routing"] == "topic-fixed",
+                "Invalid API binding"
+            );
+            for b in obj(&api["operations"])?.values() {
+                exact(b, &["topic"])?;
+                let topic = s(&b["topic"])?;
+                ensure!(
+                    topic.starts_with("gadgets/v1/")
+                        && !topic.contains('+')
+                        && !topic.contains('#')
+                        && !topic.contains("//"),
+                    "Invalid MQTT topic template"
+                );
+            }
+        }
+        _ => anyhow::bail!("Invalid API protocol"),
     }
     let pre = &c["prerequisites"];
     for k in ["network", "tls", "loopback_http"] {

@@ -1,4 +1,4 @@
-# Wio Tracker L2 pins and signals
+# Wio Tracker L2_Pro pins and signals
 
 The assignments below follow Seeed's [Pin List][pin-list] and its [hardware block diagram][diagram]. Numbers are ESP32-S3 GPIOs unless prefixed with `EXP_`, which denotes an I/O expander line. The native Wi-Fi scan uses the integrated radio and requires no application GPIO setup.
 

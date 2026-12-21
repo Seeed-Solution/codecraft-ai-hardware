@@ -1,6 +1,7 @@
 /* wifi_scan: scan 2.4 GHz APs and blink the WS2812 green on each round.
  * reSpeaker Lite RF note: attach the XIAO external antenna; 2.4 GHz only.
  * Demonstrates Wi-Fi init with no credentials and no cloud. */
+#include "codecraft_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "bsp_led.h"
@@ -12,6 +13,7 @@ static const char *TAG = "wifi_scan";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

@@ -1,0 +1,2 @@
+CODECRAFT_CONFIG_V2
+{"flash_baud_rate":@FLASH_BAUD@,"baud_rate":@APP_BAUD@,"schema":@APP_SCHEMA@}

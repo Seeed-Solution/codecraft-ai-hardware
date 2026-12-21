@@ -2,13 +2,13 @@
   "api_version": "v1",
   "contract_version": "3.0.0",
   "files": {
-    "SKILL.md": "a404071f74a93539db5a7e52e24891f052418634c59aa3764f5cb9cb82f27c9e",
+    "SKILL.md": "0d627bacde401953286b6781ba17228eae2430aca7c4afca04d40a6d63fcfd76",
     "agents/openai.yaml": "2310a80aaccc31a6e949ec0dd1217f36862fb7ec570a6ead0944f5c139dd35be",
     "assets/device_auth.h": "a87327e80c1cc5d8b921a3500c944b0b0bcdd43f303693ec13d2768584cfb44d",
     "contract.json": "9b8266eec8a7c38a262c5c95b229b91093837a7eb079a3c7aafe68f6c703ec82",
-    "references/api.md": "1dfddb8b7949366e6b167208a13128d6bc6b942b34d3d58ea3cc61d88bf3d79d",
-    "references/device-integration.md": "f2ef2ec8d66fd36050ab3af142afac02040a65f627a38b5a7d6dc549d29e3bb7",
-    "references/onboarding.md": "e3253ece74f5bdd73011246363adf3e4ce501800f26fd43c5d867fe1889e8631",
+    "references/api.md": "c91ee5f3e8649c48fee4e9b9cb252ab598a9e9f9a3841b6e928439754cecf051",
+    "references/device-integration.md": "7bbf17b3f2af8784ab13408dc69ed5976e9db5227bb26f692d71e2e646c21721",
+    "references/onboarding.md": "cf135b572419771461b6f4aa4072b086bdfdff2f4f6588a69b25dbae2cbe4508",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
     "scripts/device_credentials.py": "150933751915fc07f2a50be9fa11453b6b3e4d291f6fcb4905a523fdf5e75628",
     "scripts/llm.py": "f737d81d7b0306d801a89d95bd0d213c881278ca9a77e52dba1f0ba406417f50"
@@ -28,5 +28,5 @@
     "repository": "codecraft-gadgets-cloud",
     "snapshot_date": "2026-11-17"
   },
-  "version": "4.0.0"
+  "version": "4.0.1"
 }

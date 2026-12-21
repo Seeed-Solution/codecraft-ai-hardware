@@ -1,6 +1,7 @@
 /* button_hello: USR1 logs a press; USR2 toggles the backlight.
  * The callback queues events without waiting; the main task owns display
  * operations. A full queue drops extra presses. */
+#include "codecraft_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "bsp_button.h"
@@ -17,6 +18,7 @@ static void on_button(bsp_button_id_t id, bool pressed, void *arg)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     esp_lcd_panel_handle_t panel;
     ESP_ERROR_CHECK(bsp_display_init(&panel));
     QueueHandle_t events = xQueueCreate(8, sizeof(bsp_button_id_t));

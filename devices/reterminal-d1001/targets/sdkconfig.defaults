@@ -1,0 +1,34 @@
+# reTerminal D1001, ESP32-P4.
+# 32MB QSPI flash and 32MB PSRAM: Seeed getting-started specification table.
+# The factory project's sdkconfig.defaults instead sets
+# CONFIG_ESPTOOLPY_FLASHSIZE_16MB. See the Device source conflicts.
+# QIO, USB Serial/JTAG console, SPIRAM and 200 MHz PSRAM: that same
+# Seeed factory sdkconfig.defaults (commit 5074d3b2).
+# Minimum revision v3.1 and 400 MHz CPU: ESP-IDF 6.0.2 defaults when
+# ESP32P4_SELECTS_REV_LESS_V3 is left off
+# (components/esp_hw_support/port/esp32p4/Kconfig.hw_support,
+# components/esp_system/port/soc/esp32p4/Kconfig.cpu).
+# Seeed's I2S examples select revisions below v3.0. This Target does not.
+# The getting-started guide does not state the shipping silicon revision.
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_400=y
+CONFIG_ESP32P4_REV_MIN_301=y
+
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+# ESP-IDF 6.0.2's ESP32-P4 default line mode, once SPIRAM is enabled, is
+# 16-line HEX. Seeed's factory defaults do not select a line mode.
+
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# ESP-IDF 6.0.2's v3.1 bootloader for this configuration is 0x6180 bytes.
+# The default partition table offset 0x8000 leaves 0x6000 bytes after the
+# ESP32-P4 bootloader at 0x2000. PARTITION_TABLE_OFFSET may be raised, in
+# multiples of 0x1000, when the bootloader needs more space. 0x9000 is the
+# next aligned offset that contains this bootloader. The default single-app
+# CSV leaves partition offsets blank, so they move with the table.
+# Seeed's factory partitions.csv still places nvs at 0x9000.
+CONFIG_PARTITION_TABLE_OFFSET=0x9000

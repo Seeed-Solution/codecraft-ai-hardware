@@ -47,7 +47,7 @@ Hardware teams own facts/BSPs/Targets/assets/device evidence; Skill maintainers 
 
 Device knowledge, generated indexes, discovery/context, native adapters and reproducible project generation are required software boundaries. Simulation, imagery and physical evidence require their own sourced acceptance. Long-term HIL resources/retest cadence, large-asset storage and support for partial boards remain open decisions.
 
-Design target: [CodeCraft hardware architecture](https://seeedstudio.feishu.cn/docx/QgNjdqDbwotGQcxDKHmcxYMvn6b), V0.2, 2026-11-18, revision 1430. This document describes the implemented boundaries above; it does not declare the entire V0.2 target complete. See the [implementation ledger](v0.2-todo.md) for remaining MQTT/local/edge Providers, simulator ownership, asset links and physical acceptance. The user clarified V02-05 as direct adoption of the external SenseCraft CLI; it does not assert replacement of the separate CodeCraft inference APIs.
+Design target: [CodeCraft hardware architecture](https://seeedstudio.feishu.cn/docx/QgNjdqDbwotGQcxDKHmcxYMvn6b), V0.2, 2026-11-18, revision 1430. This document describes the implemented boundaries above; it does not declare the entire V0.2 target complete. See the [implementation ledger](v0.2-todo.md) for the remaining MQTT broker endpoint, local/edge Providers, simulator ownership, asset links and physical acceptance. The user clarified V02-05 as direct adoption of the external SenseCraft CLI; it does not assert replacement of the separate CodeCraft inference APIs.
 
 [device-documents]: device-documents.md
 

@@ -1,5 +1,6 @@
 /* sht4x: read the onboard SHT4x once a second and log temperature and
  * humidity. Demonstrates bsp_sht4x on the I2C1 sensor bus. */
+#include "codecraft_config.h"
 #include "bsp_sht4x.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -9,6 +10,7 @@ static const char *TAG = "sht4x";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_sht4x_init());
     for (;;) {
         float temp_c, rh_pct;

@@ -5,10 +5,11 @@ reviewable local candidates, checks isolated clients and updates reviewed packag
 fingerprints in tools/skill_packages/packages/<skill-id>.json. It does not install Skills globally, publish artifacts or call a
 real cloud service. Original import provenance in tools/skill_packages/import.json and
 Skill release source fields is preserved.
-The standalone reCamera development Skill uses explicit `--skill
-codecraft-development-recamera-pysdk` selection with its own package inventory
-and offline acceptance, without a cloud contract. Follow
-[reCamera SDK maintenance](recamera-sdk-maintenance.md) for that path; the
+The standalone reCamera development Skills use explicit `--skill` selection
+with their own package inventories and offline acceptance, without a cloud
+contract: `codecraft-development-recamera-pysdk` and
+`codecraft-development-recamera-2002-cpp`. Follow
+[reCamera maintenance](recamera-sdk-maintenance.md) for that path; the
 unqualified commands below continue to select the cloud bundle.
 The separately reviewed current upstream snapshot is recorded in
 tools/skill_packages/upstream.json; copying new source must not rewrite the original import.
@@ -88,7 +89,7 @@ codecraft maintenance skill-release apply --candidate /work/skill-candidate --re
 check stages the candidate in a temporary repository with the exact declared
 validation inputs. It checks complete pinned package inventories and CLI flags,
 shared-helper equality, 16 offline protocol cases, seven onboarding/authentication
-cases, six realtime cases and the thirteen current direct-client conformance
+cases, six realtime cases and the sixteen current direct-client conformance
 functions. Activate the host test environment from [testing.md](testing.md) first;
 the optional client dependency pins are required by these suites.
 Each client runs alone against a loopback

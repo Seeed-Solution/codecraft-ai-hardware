@@ -1,4 +1,14 @@
 dependencies:
+  espressif/cjson:
+    component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.7.19~2
   espressif/esp_codec_dev:
     component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
     dependencies:
@@ -14,7 +24,8 @@ dependencies:
       type: idf
     version: 6.0.2
 direct_dependencies:
+- espressif/cjson
 - espressif/esp_codec_dev
-manifest_hash: cfb4515f42aaed53bb2fe03d12a6b7d0b2489819ce210fb536f744b2af45c3b6
+manifest_hash: 69f1c22b0e6264a74ff30b4ec7c8e3d619ac23e8a90bd715019376a18108e62c
 target: esp32s3
 version: 3.0.0

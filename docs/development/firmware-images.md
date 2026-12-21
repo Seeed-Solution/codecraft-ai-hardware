@@ -139,3 +139,7 @@ resolved all 23 not_run results. Raw initial and retry reports remain separate.
 No device flashing, physical verification or live cloud API calls were performed.
 Factory image verification does not resolve unknown board revisions or physical
 Flash capacity. Deferred formats/platforms above remain unsupported.
+
+Current ESP-IDF examples include an embedded application configuration declaration.
+The release manifest exposes its field list and protocol identity. See the
+[ESP-IDF application configuration contract](esp-application-configuration.md).

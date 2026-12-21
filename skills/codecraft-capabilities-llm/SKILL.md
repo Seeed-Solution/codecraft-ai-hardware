@@ -2,7 +2,7 @@
 name: codecraft-capabilities-llm
 description: Call CodeCraft Gadgets Cloud for device text conversations, summarization, and streamed generation. Use for CodeCraft MCU/Linux text inference integration, device LLM calls, or API troubleshooting; ordinary writing does not require this skill.
 metadata:
-  version: "4.0.0"
+  version: "4.0.1"
   api-version: "v1"
 ---
 
@@ -10,11 +10,14 @@ metadata:
 
 ## Device integration and onboarding
 
-Use this skill to integrate the public API into MCU firmware or Linux applications, or to run an authorized diagnostic call. The device needs its own EUI/DeviceKey, the supplied API origin, and an HTTPS client. Python, Node.js, SenseCraft CLI, and host helper dependencies are not device runtime requirements.
+Use this skill to integrate the public API into MCU firmware or Linux applications, or to run an authorized diagnostic call. The device runtime needs its own EUI/DeviceKey, the Device API origin, and an HTTPS client. Python, Node.js, SenseCraft CLI, and host helper dependencies are not device runtime requirements.
 
-- Missing API origin, EUI or DeviceKey: read [device onboarding](references/onboarding.md). It explains the gateway source, current CLI discovery limits, existing-device lookup, authorized creation and private credential import. Reuse available configuration; a missing origin does not require a new identity.
+Write the device application immediately. Read the origin, EUI and DeviceKey from private device configuration. Do not wait for the user to paste them, and do not put them in Git or in the chat.
+
+- Missing origin, EUI or DeviceKey: follow [device onboarding](references/onboarding.md) and fetch them on the workstation. Do not ask the user for an EUI or DeviceKey. Account login and `auth add` do not return a DeviceKey. An account Access Key is not a DeviceKey.
+- Production Device API origin is `https://api-gateway.seeed.cc`. The test origin is `https://test-api-gateway.seeed.cc`, and only when the user selected the test environment. An existing `CODECRAFT_API_ORIGIN` wins. Export it before any helper call. Helpers do not choose a host.
 - Native device development: read [MCU/Linux integration](references/device-integration.md) and the [capability API](references/api.md). Use the bundled [C header helper](assets/device_auth.h) where appropriate.
-- Workstation diagnostics: use the optional scripts below. Installing a skill does not grant access. Invoke only operations included in the user's task; do not expand one call into a batch or automatically provision a device.
+- Workstation diagnostics: use the optional scripts below. Installing a skill does not grant access. Invoke only operations included in the user's task. Do not create another device when `device devkit key` succeeds, and do not expand one call into a batch.
 
 The service fixes the implementation for each capability. Do not send a `model`, provider, routing, or endpoint override. Do not disclose or infer underlying model names, provider identities or internal model IDs in explanations, examples, generated applications or logs. Describe the public capabilities, limits and free allowance only. Unsupported request fields are rejected.
 
@@ -39,7 +42,7 @@ export CODECRAFT_WORKDIR="${CODECRAFT_WORKDIR:-$HOME/codecraft-workspace}"
 mkdir -p "$CODECRAFT_WORKDIR"
 ```
 
-Complete [device onboarding](references/onboarding.md) or configure existing credentials using the [authentication setup](references/api.md#authentication-and-network) before making API calls. File names below are example inputs: place the user's actual files at those locations or substitute their existing paths. Output paths must not already exist. Commands do not create input recordings or supply device credentials.
+Fetch credentials with [device onboarding](references/onboarding.md) before a live helper call. Writing the device application does not wait on that fetch. File names below are example inputs: place the user's actual files at those locations or substitute their existing paths. Output paths must not already exist. Commands do not create input recordings or supply device credentials.
 
 ## Generate text
 

@@ -4,7 +4,7 @@
 set(CODECRAFT_BSP_SOURCES
     "src/bsp_led.c"
 )
-set(CODECRAFT_BSP_REQUIRES
+set(CODECRAFT_BSP_REQUIRES codecraft_config
     freertos
     led_strip
     log

@@ -85,8 +85,9 @@ Inventories live outside their packages and pin contract.json along with every
 other file, including explicit binary resources. Semantic, policy, API and
 package versions remain separate. Source changes use the candidate workflow;
 original attribution is preserved. This structure implements no generic
-multi-provider registry or empty model registry. A second service, MQTT or
-local/edge execution still needs a real client, requirements and conformance.
+multi-provider registry or empty model registry. MQTT connection planning has
+a local client. Broker connectivity and local/edge execution still need a real
+client, requirements and conformance.
 
 Native-only source graphs contain no cloud contract code, release records or
 clients. Explicit selection adds only the selected packages and their verification

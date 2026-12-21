@@ -1,4 +1,4 @@
-# Connect to an L2 running Meshtastic
+# Connect to an L2_Pro running Meshtastic
 
 ## Choose the firmware
 
@@ -11,7 +11,7 @@ protocol. The following operations require Meshtastic firmware.
 
 | Task | Existing module or interface | Input and observable result |
 | --- | --- | --- |
-| Join Wi-Fi | Meshtastic Network configuration in the L2 UI | Enter the SSID and password on the device, then enable Wi-Fi. Use a 2.4 GHz AP. The UI shows an assigned IP after association and DHCP. |
+| Join Wi-Fi | Meshtastic Network configuration in the L2_Pro UI | Enter the SSID and password on the device, then enable Wi-Fi. Use a 2.4 GHz AP. The UI shows an assigned IP after association and DHCP. |
 | Pair a phone | Meshtastic client Bluetooth transport | In MUI, tap Settings → Reboot/Shutdown → Bluetooth and wait for the pairing screen. In BaseUI, use Bluetooth with Wi-Fi off. Select the matching node in the app, then enter the code displayed on this unit. Read the node information after connecting. |
 | Read node configuration | Meshtastic Client API and its serial, BLE or TCP transports | Use the confirmed USB port, BLE identifier or LAN IP. Use the same protobuf configuration fields over each transport. BaseUI with Wi-Fi enabled uses the Network connection in the app. |
 | Select LoRa band | Meshtastic LoRa region setting | Select the region for the place of operation and the installed radio/antenna. US and EU_868 are documented examples. Leave UNSET until the deployment region is known. Read back the region after restart. |
@@ -48,11 +48,11 @@ configured node and verify receipt of a test message.
 
 ## Reuse in a host application
 
-The [L2 companion module](../targets/clients/l2_meshtastic.py) uses the
+The [L2_Pro companion module](../targets/clients/l2_meshtastic.py) uses the
 Meshtastic Python 2.7.11 transport and generated protobuf classes. Install
 `meshtastic==2.7.11` in the host application environment. Import the module
 from `targets/clients/`. It verifies the reported hardware model on every
-connection. Select the physical L2 endpoint even when several L2 units are nearby.
+connection. Select the physical L2_Pro endpoint. The firmware reports the family identifier `SEEED_WIO_TRACKER_L2` for this check.
 
 ```python
 import os

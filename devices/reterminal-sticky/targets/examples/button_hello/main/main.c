@@ -1,5 +1,6 @@
 /* button_hello: log presses of the AI/Up/Down keys. Demonstrates
  * bsp_button; the callback stays non-blocking (log only). */
+#include "codecraft_config.h"
 #include "bsp_button.h"
 #include "esp_log.h"
 
@@ -14,5 +15,6 @@ static void on_button(bsp_button_id_t id, bool pressed, void *arg)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_button_init(on_button, NULL));
 }

@@ -122,7 +122,14 @@ pub fn target(c: &Catalog, t: &J) -> Result<()> {
     safe(&c.root, s(&t["toolchain"]["source"])?)?;
     if let Some(f) = t.get("firmware") {
         ensure!(
-            obj(f)?.len() == 3
+            obj(f)?.keys().all(|k| matches!(
+                k.as_str(),
+                "formats" | "purpose" | "security" | "flash_baud_rate" | "config_transport"
+            )) && f
+                .get("config_transport")
+                .is_none_or(|v| matches!(v.as_str(), Some("usb-serial-jtag" | "uart-console")))
+                && f.get("flash_baud_rate")
+                    .is_none_or(|baud| matches!(baud.as_u64(), Some(1..=4_000_000)))
                 && f["formats"] == serde_json::json!(["bin"])
                 && f["purpose"] == "factory"
                 && f["security"] == "unsigned-unencrypted",

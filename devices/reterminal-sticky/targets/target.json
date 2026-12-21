@@ -1,5 +1,7 @@
 {
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "reterminal-sticky",
   "example_dependencies": {
     "button_hello": [
@@ -39,6 +41,8 @@
     "sht4x"
   ],
   "firmware": {
+    "config_transport": "uart-console",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],

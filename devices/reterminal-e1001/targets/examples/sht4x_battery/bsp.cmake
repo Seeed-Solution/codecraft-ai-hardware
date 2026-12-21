@@ -8,7 +8,7 @@ set(CODECRAFT_BSP_SOURCES
     "src/bsp_led.c"
     "src/bsp_sht4x.c"
 )
-set(CODECRAFT_BSP_REQUIRES
+set(CODECRAFT_BSP_REQUIRES codecraft_config
     codecraft_sht4x
     esp_adc
     esp_driver_gpio

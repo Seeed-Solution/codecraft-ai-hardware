@@ -15,6 +15,6 @@ dependencies:
     version: 6.0.2
 direct_dependencies:
 - espressif/cjson
-manifest_hash: 866c6d100ca8e370d8ec7fcf6c03394446fba1f8fa68883923350a467740c203
+manifest_hash: 9fba52dc0505bdfd039ea39512c08fc17c5573e5a8cd6ce1abd81070f9b00b3b
 target: esp32s3
 version: 3.0.0

@@ -10,6 +10,8 @@ Keep each Skill directly under skills/ with its directory name matching the
 SKILL.md name and Agent invocation metadata. Development workflows use
 codecraft-development-*; cloud capabilities use codecraft-capabilities-*. These prefixes
 classify Skills without adding category directories to installation paths.
+`sensecraft-ai-training` is the SenseCraft AI train-api client (Device Flow JWT,
+not DeviceKey); keep it flat under skills/ like other installable packages.
 Creator orchestration belongs in tools/cli/, repository audits in tools/cli/,
 and package maintenance in tools/skill_packages/. None is an installable Skill or
 a client dependency.
@@ -26,11 +28,15 @@ packages to avoid self-hashing. Never refresh hashes to accept unreviewed edits.
 Follow [release maintenance](../docs/development/skill-releases.md) and apply only
 the reviewed candidate digest. Packaging is not installation or publication.
 
-The standalone reCamera development Skill has its separate inventory at
-tools/skill_packages/recamera/release.json and immutable import record at
-docs/recamera-skill-import.json. Follow [SDK maintenance](../docs/development/recamera-sdk-maintenance.md)
-for explicit candidate selection and API reference production. It has no cloud
-contract and must not enter native discovery until a real Device/Target exists.
+The standalone reCamera development Skills have separate inventories at
+tools/skill_packages/recamera/release.json and
+tools/skill_packages/recamera-2002-cpp/release.json, with immutable import
+records at docs/recamera-skill-import.json and
+docs/recamera-2002-cpp-skill-import.json. Follow
+[reCamera maintenance](../docs/development/recamera-sdk-maintenance.md) for
+explicit candidate selection and, for the pysdk package, API reference
+production. Neither has a cloud contract, and neither enters native discovery
+until a real Device/Target exists.
 
 Runtime imports must stay inside the copied package. Shared repository contract
 checks must not import the hardware Catalog or call a service. Native-only

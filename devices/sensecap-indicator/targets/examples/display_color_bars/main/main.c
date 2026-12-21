@@ -1,6 +1,7 @@
 /* SenseCAP Indicator: fill the 480x480 panel with vertical color bars.
  * Expected result: 8 vertical bars (white, yellow, cyan, green, magenta,
  * red, blue, black), backlight on. */
+#include "codecraft_config.h"
 #include <stdlib.h>
 
 #include "freertos/FreeRTOS.h"
@@ -13,6 +14,7 @@ static const char *TAG = "color_bars";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     esp_lcd_panel_handle_t panel = NULL;
     ESP_ERROR_CHECK(bsp_display_init(&panel));
     ESP_ERROR_CHECK(bsp_display_backlight_set(true));

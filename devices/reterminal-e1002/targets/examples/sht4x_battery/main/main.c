@@ -1,6 +1,7 @@
 /* sht4x_battery: log temperature/humidity and battery voltage every 10 s.
  * The green LED blinks on each sample. Key presses queue an extra sample;
  * the main task owns battery, sensor and LED operations. */
+#include "codecraft_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -39,6 +40,7 @@ static void on_key(bsp_key_t key, bool pressed, void *arg)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_led_init());
     ESP_ERROR_CHECK(bsp_battery_init());
     esp_err_t err = bsp_sht4x_init();

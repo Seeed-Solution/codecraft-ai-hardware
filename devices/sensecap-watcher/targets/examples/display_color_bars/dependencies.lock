@@ -1,4 +1,14 @@
 dependencies:
+  espressif/cjson:
+    component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.7.19~2
   espressif/cmake_utilities:
     component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
     dependencies:
@@ -28,7 +38,8 @@ dependencies:
       type: idf
     version: 6.0.2
 direct_dependencies:
+- espressif/cjson
 - espressif/esp_lcd_spd2010
-manifest_hash: f3d85333f19779b6764dabd600f928c0aa4a489d400972b19f8c6c5aed8bea98
+manifest_hash: 05276dde02f4bfda015d9f05eb38faee8f3cd3f4def0406372f89f9064ec0e8a
 target: esp32s3
 version: 3.0.0

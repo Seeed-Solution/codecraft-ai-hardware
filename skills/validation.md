@@ -34,11 +34,12 @@ The static gate verifies complete Skill release inventories and CLI contracts,
 helper synchronization and the 16-case offline HTTP/SSE/media protocol suite.
 The seven onboarding/authentication cases and six realtime cases verify isolated
 credentials, native host encoding, paced WebSocket audio and same-key recovery.
-Each client
+Each inference client
 runs independently against a loopback fixture. Direct-client conformance covers
-all eight operations, local/archived media, approved defaults and overrides,
+all eight inference operations, local/archived media, approved defaults and overrides,
 input file bounds, SSE completion/finish status, image integrity/dimensions,
-nonzero failures and retained partial output.
+nonzero failures and retained partial output. The MQTT plan operation is checked
+offline against topic and identity rules, without a broker or a password.
 No real credential or paid API call is used. Tests reject extra installed files,
 ignore unpinned bytecode and preserve pinned binary assets through exports/locks.
 

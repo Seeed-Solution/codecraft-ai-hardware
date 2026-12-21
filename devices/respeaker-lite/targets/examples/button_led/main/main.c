@@ -1,6 +1,7 @@
 /* button_led: hold XIAO BOOT to cycle the WS2812 through red/green/blue.
  * Demonstrates bsp_button + bsp_led. Button callbacks run in the BSP task
  * and only publish color state. The main task owns all blocking RMT writes. */
+#include "codecraft_config.h"
 #include <stdatomic.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -21,6 +22,7 @@ static void on_button(bool pressed, void *arg)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_led_init());
     ESP_ERROR_CHECK(bsp_button_init(on_button));
     int previous_color = -1;

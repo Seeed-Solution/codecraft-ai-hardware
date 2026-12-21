@@ -1,0 +1,33 @@
+{
+  "app_id": "wio-tracker-l2.config_demo",
+  "schema_version": 1,
+  "precheck_fields": [
+    {
+      "key": "wifi_ssid",
+      "name": "Wi-Fi SSID",
+      "type": "string",
+      "required": true,
+      "max_bytes": 32
+    },
+    {
+      "key": "wifi_password",
+      "name": "Wi-Fi password",
+      "type": "string",
+      "secret": true
+    },
+    {
+      "key": "api_token",
+      "name": "API token",
+      "type": "string",
+      "secret": true
+    },
+    {
+      "key": "report_interval_s",
+      "name": "Scan interval (seconds)",
+      "type": "integer",
+      "default": 60,
+      "minimum": 1,
+      "maximum": 3600
+    }
+  ]
+}

@@ -4,7 +4,7 @@ Use this reference when implementing device firmware or a Linux application. Sen
 
 ## Authentication and first request
 
-Obtain the matching API origin, EUI and DeviceKey using [device onboarding](onboarding.md). Provision all three to the runtime; the device does not query SenseCraft CLI for a URL. For every authenticated HTTP call, send:
+Read the API origin, EUI and DeviceKey from the device's provisioned storage. Obtain them with [device onboarding](onboarding.md) on the workstation. Do not ask the user to paste them, and do not block application code on that fetch. The device does not query SenseCraft CLI for a URL. For every authenticated HTTP call, send:
 
 ```text
 Authorization: Device <standard padded Base64 of ASCII(eui + ":" + deviceKey)>

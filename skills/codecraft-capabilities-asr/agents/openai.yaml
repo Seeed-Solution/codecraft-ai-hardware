@@ -1,4 +1,4 @@
 interface:
   display_name: "CodeCraft Speech Recognition"
   short_description: "Integrate file and realtime ASR on MCU and Linux"
-  default_prompt: "Use $codecraft-capabilities-asr to integrate device authentication and speech recognition into my MCU or Linux application."
+  default_prompt: "Use $codecraft-capabilities-asr to integrate device speech recognition. Default to realtime HTTPS session create plus same-origin WSS PCM. Use the non-realtime HTTPS multipart WAV upload only when a complete recording already exists. Do not send live microphone frames to the file endpoint."

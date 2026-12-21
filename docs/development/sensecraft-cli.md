@@ -39,10 +39,13 @@ Read that entry before a SenseCraft task, then its product-specific reference. A
 | Cloud-device deployment | `cloud` |
 | reCamera platform/deploy-page assistance | `recamera` |
 | Account setup for an authorized platform task | `auth` |
+| SenseCraft AI online training / dataset capture | **Not this CLI.** Use [`skills/sensecraft-ai-training`](../../skills/sensecraft-ai-training/SKILL.md) (train-api + Device Flow JWT). Access Key `/openapi` does not authorize training. |
 
 Use the selected version's `--help` and the official Skill for arguments, authentication and result handling. Keep credentials in the external tool's supported configuration location, outside source, project profiles and locks. Native board builds, source facts, toolchain selection and physical acceptance remain governed by the hardware repository. Platform upload advice is not proof of hardware compatibility, a successful build or a physical flash.
 
-The verified command list does not contain replacements for the CodeCraft LLM, ASR, TTS or image-generation APIs. In particular, `image --help` describes a prompt for the Agent to write SVG, not the existing inference service. The four current CodeCraft client Skills and their package-owned contracts therefore remain separate. Introducing this platform tool does not register a synthetic service implementation or claim those APIs have migrated.
+The verified command list does not contain replacements for the CodeCraft LLM, ASR, TTS or image-generation APIs. In particular, `image --help` describes a prompt for the Agent to write SVG, not the existing inference service. Those CodeCraft client Skills and their package-owned contracts therefore remain separate. Introducing this platform tool does not register a synthetic service implementation or claim those APIs have migrated.
+
+MQTT connection planning lives in `codecraft-capabilities-mqtt`. That Skill does not call this CLI. The active organization ID, device EUI, `device_key` and saved Access Key are obtained with the official SenseCraft CLI. Command syntax, authentication and response fields are documented in [sensecraft-cli](https://github.com/Seeed-Solution/sensecraft-cli). This repository does not copy those commands. The user password is the saved Access Key, not `key_id`. The device password is `device_key`, not the devkit `token`.
 
 ## CodeCraft Device API onboarding
 
@@ -54,14 +57,14 @@ Existing configurations do not require another account login or device creation.
 The CLI supplies development-device credentials; local import is independent of
 CodeCraft API availability.
 
-The documented 0.5.0 profile summary and devkit outputs do not export a CodeCraft
-Device API origin. A platform gateway used for account-authenticated /openapi
-calls does not establish the Device-authenticated /deviceapi route. Until the
-external CLI publishes a service-specific endpoint contract, obtain the matching
-origin from the service's published environment configuration. Do not add a
-repository CLI proxy, parse private CLI configuration or guess a domain.
-Automatic discovery remains [OPT-22](optimization-plan.md), not an implemented
-Skill feature.
+The CLI supplies development-device credentials and does not export the Device
+API origin. After an active profile exists, list the development device and run
+`device devkit key`. Browser login and `auth add` do not return a DeviceKey.
+The published device gateway is production `https://api-gateway.seeed.cc` and
+test `https://test-api-gateway.seeed.cc`. An existing `CODECRAFT_API_ORIGIN`
+wins. Do not add a repository CLI proxy, parse private CLI configuration or
+invent another host. Automatic CLI endpoint discovery remains
+[OPT-22](optimization-plan.md), not an implemented Skill feature.
 
 ## Offline verification
 

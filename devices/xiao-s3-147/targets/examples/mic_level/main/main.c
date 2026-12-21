@@ -1,5 +1,6 @@
 /* mic_level: capture the PDM mic at 16 kHz and log an RMS level bar twice
  * a second. Demonstrates bsp_mic. */
+#include "codecraft_config.h"
 #include <math.h>
 
 #include "bsp_mic.h"
@@ -13,6 +14,7 @@ static const char *TAG = "mic_level";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_mic_init(16000));
     static int16_t samples[CHUNK_SAMPLES];
     for (;;) {

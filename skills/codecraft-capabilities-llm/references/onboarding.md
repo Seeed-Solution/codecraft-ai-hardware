@@ -22,15 +22,15 @@ The five-device column adds the complete calls available on five separate device
 
 | Input | Where to obtain it | Local use |
 | --- | --- | --- |
-| CodeCraft API origin | The selected service environment's published Device API configuration; see [origin lookup](#obtain-the-api-origin) | `CODECRAFT_API_ORIGIN`; HTTPS origin without `/deviceapi` |
+| CodeCraft API origin | Production `https://api-gateway.seeed.cc`; test `https://test-api-gateway.seeed.cc`. An existing `CODECRAFT_API_ORIGIN` wins. See [origin lookup](#obtain-the-api-origin) | `CODECRAFT_API_ORIGIN`; HTTPS origin without `/deviceapi` |
 | EUI | An existing development device's `device_eui`, or the `eui` returned by authorized creation | `eui` in the private device file |
 | DeviceKey | `device devkit key` or authorized creation returns `device_key` | Import as `deviceKey` in the private device file |
 
 - All three are available: reuse them and go to [access checking](#check-device-api-access); no account login or device creation is needed.
-- Only the origin is missing: follow [origin lookup](#obtain-the-api-origin), preserving the existing identity and key.
-- Credentials are missing: use the configured CLI environment to [select an existing device](#select-or-create-one-development-device). Sign in only if that environment has no suitable active profile.
+- The origin is not exported yet: export the published gateway for the selected environment, preserving the existing identity and key.
+- Credentials are missing: with an active CLI profile, [select the development device and run `device devkit key`](#select-or-create-one-development-device) before telling the user anything is missing. Do not ask the user to type or paste an EUI or DeviceKey. Sign in only when that environment has no active profile. Do not start another login when `auth info` already shows one.
 
-The origin and credentials must belong to the same service environment. A missing CodeCraft origin blocks Device API requests, not local credential import or an already configured SenseCraft provisioning task. Never create another identity just to resolve an unknown URL.
+The origin and credentials must belong to the same service environment. A missing origin blocks a live Device API request. It does not block local credential import, application code, or an already configured SenseCraft provisioning task. Never create another identity just to resolve an unknown URL.
 
 ## Workstation context
 
@@ -56,16 +56,16 @@ npm install --global @seeed-studio/sensecraft-cli@0.5.0
 sensecraft-cli --version
 ```
 
-Stop if installation fails. Preserve an existing installation unless changing it is part of setup. Keep the CLI's account configuration outside the skill package and version control. Reuse the configuration for the intended environment; do not automatically replace `SENSECRAFT_CLI_PATH` or reset an active profile. For an explicitly separate environment, use its operator-supplied CLI configuration and a separate private configuration directory.
+Stop if installation fails. Preserve an existing installation unless changing it is part of setup. If a newer `sensecraft-cli` is already installed and `device list` and `device devkit key` are present, keep it; do not downgrade to 0.5.0, and do not upgrade it to discover an origin. Do not treat a newer CLI as an origin source unless its own `--help` documents an endpoint query. Keep the CLI's account configuration outside the skill package and version control. Reuse the configuration for the intended environment; do not automatically replace `SENSECRAFT_CLI_PATH` or reset an active profile. For an explicitly separate environment, use its operator-supplied CLI configuration and a separate private configuration directory.
 
 ## Obtain the API origin
 
-1. Reuse an explicitly configured `CODECRAFT_API_ORIGIN` or obtain the Device API origin from the selected service environment's official onboarding/deployment configuration. It must explicitly identify the CodeCraft `/deviceapi` service and match the environment that issued the credentials. EUI and DeviceKey do not encode a gateway URL.
-2. To inspect what the installed CLI supports, use its `--version`, `--help` and bundled official Skill. In the 0.5.0 reference, `auth info --json` reports profile metadata, and `devkit` returns credentials; neither returns a CodeCraft origin. There is no documented endpoint-discovery command in that release. Do not invent one or read private account configuration to guess a service URL. A future release's documented endpoint query may be used only after checking its actual output contract and selected environment.
-3. The published CLI 0.5.0 documentation identifies `https://api-gateway.seeed.cc` as the production SenseCraft AI/Hub gateway for `/openapi` calls with an account Access Key. This is a known platform gateway, not confirmation that CodeCraft `/deviceapi` is deployed there. Use that same origin for CodeCraft only when the service's published configuration explicitly confirms the mapping. A CLI host override, account login URL, Console URL or SenseCAP Data URL alone does not establish that mapping.
-4. Export the confirmed value as `CODECRAFT_API_ORIGIN`: HTTPS scheme, hostname and optional port only. Do not include `/deviceapi`, `/openapi`, credentials, a query or a fragment. Plain HTTP is accepted by the helpers only for an explicitly configured loopback fixture. The skill has no built-in public origin or automatic domain fallback.
+1. Reuse an explicitly configured `CODECRAFT_API_ORIGIN` when it is already set. It must be the Device API origin for the same environment as the EUI and DeviceKey. EUI and DeviceKey do not encode a gateway URL.
+2. Otherwise export the published device gateway. Production, including the Global site, is `https://api-gateway.seeed.cc`. Test is `https://test-api-gateway.seeed.cc`. Use test only when the user selected the test environment. Do not mix a production DeviceKey with the test gateway.
+3. The CLI does not return this origin. `auth info`, `devkit`, an account login URL, a console URL, a CLI host override and a SenseCAP Data URL are not origin sources. Do not parse private CLI configuration and do not invent another host. A later CLI release may add a documented endpoint query; use that command only after checking its output contract. Until then, step 2 is the origin.
+4. Export HTTPS scheme, hostname and optional port only. Do not include `/deviceapi`, `/openapi`, credentials, a query or a fragment. Plain HTTP is accepted by the helpers only for an explicitly configured loopback fixture.
 
-If no matching Device API origin is published or supplied, ask for that environment's CodeCraft API origin and report it as the missing input. Preserve available credentials and continue independent work. Selecting a CLI site alone does not configure a test environment; do not combine credentials from one environment with another origin. Actual Device API access is established by the [profile check](#check-device-api-access), not by a domain name or a successful account login.
+Ask for an origin only when the user names an environment other than production or test. A missing origin blocks a live Device API request. It does not block local credential import or application code. Preserve available credentials and continue that work. Selecting a CLI site does not by itself select the test gateway. Do not combine credentials from one environment with another origin. Actual Device API access is established by the [profile check](#check-device-api-access), not by a domain name or a successful account login.
 
 ## Sign in on the workstation
 
@@ -100,7 +100,9 @@ Creating a new device requires write access. When the authorized provisioning ta
 
 ## Select or create one development device
 
-Prefer the intended existing identity. List development devices when the EUI is unknown:
+Run this as soon as an active CLI profile exists. Do not tell the user that the DeviceKey is missing before `device devkit key` has been run. Browser login and `auth add` do not return a DeviceKey. Do not ask the user for the EUI or the DeviceKey.
+
+Prefer the intended existing identity. When several development devices are listed, use the one whose name matches the task. When only one is listed, use it. List development devices when the EUI is unknown:
 
 ```sh
 sensecraft-cli device list --device-type 3
@@ -117,7 +119,7 @@ List results use `device_eui` and `device_name`. Set `DEVICE_EUI` to the intende
 )
 ```
 
-**Alternative: create a new identity only when the user's task includes provisioning a new device.** Do not run this after successfully retrieving an existing identity:
+**Create one development device only when the list is empty and the task needs device credentials.** Do not run this after successfully retrieving an existing identity:
 
 ```sh
 (

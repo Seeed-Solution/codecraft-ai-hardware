@@ -6,6 +6,7 @@
  * The camera is powered only for the capture; between runs the AI-chip rail
  * on the IO expander is off.
  */
+#include "codecraft_config.h"
 #include <stdio.h>
 
 #include "bsp_camera.h"
@@ -16,6 +17,7 @@ static const char *TAG = "camera_capture";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_camera_init());
 
     const camera_driver_t *cam = camera_get();

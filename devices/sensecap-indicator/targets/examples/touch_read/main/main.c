@@ -7,6 +7,7 @@
  * screen to see output.
  */
 
+#include "codecraft_config.h"
 #include "bsp_touch.h"
 
 #include "esp_log.h"
@@ -17,6 +18,7 @@ static const char *TAG = "touch_read";
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     esp_lcd_touch_handle_t touch = NULL;
     ESP_ERROR_CHECK(bsp_touch_init(&touch));
 

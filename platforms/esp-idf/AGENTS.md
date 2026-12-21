@@ -18,3 +18,12 @@ unencrypted factory BIN. See [firmware image delivery](../../docs/development/ap
 For changes to the reference repository, also read the root routing entries for
 docs/development/native-compositions.md, hardware-variants.md and firmware-images.md
 as applicable. Their contribution and evidence requirements remain mandatory.
+
+For new or changed ESP-IDF examples, declare the application fields once in
+app-config.json, include codecraft_config in the native composition and source
+graph, and start its service in app_main. Zero-field applications declare an
+empty list. For a new board, bind a sourced bidirectional console interface,
+set the programming rate in the Target firmware profile, then verify both
+directions on the intended connector. Follow the
+[application configuration contract](../../docs/development/esp-application-configuration.md)
+for persistence, release verification and on-device acceptance.

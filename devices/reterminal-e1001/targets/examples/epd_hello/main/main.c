@@ -1,6 +1,7 @@
 /* epd_hello: fill the framebuffer with a checkerboard and gray bars,
  * push one full refresh. The panel sleeps afterwards; the image stays.
  * Framebuffer: 1 bpp, MSB leftmost, 1 = white. */
+#include "codecraft_config.h"
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -22,6 +23,7 @@ static void set_pixel(uint8_t *fb, int x, int y, bool white)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(bsp_led_init());
     ESP_ERROR_CHECK(bsp_led_set(true));
 

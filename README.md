@@ -13,7 +13,7 @@ CodeCraft AI Hardware brings together device knowledge, native board support pac
 - **Start with board context.** Find device references, native interfaces, toolchain requirements and known limitations before changing firmware.
 - **Make an example your own.** Export a private application with its BSP, dependencies and source lock; develop with the board's native software stack.
 - **Work with an AI coding assistant.** Use Skills for setup, development, builds, debugging and authorized device testing.
-- **Add optional cloud features.** Standalone Skills extend your project with capabilities such as text generation, speech recognition, speech synthesis and image generation. Local native development does not require a cloud account.
+- **Add optional cloud features.** Standalone Skills extend your project with capabilities such as text generation, speech recognition, speech synthesis, image generation and MQTT connection planning. Local native development does not require a cloud account.
 
 ## Choose a starting example
 
@@ -95,7 +95,7 @@ Use a fresh output path if you already followed the quick start. For an existing
 
 ## Optional cloud features and firmware sharing
 
-Standalone clients in [skills/](skills/README.md#cloud-capabilities) extend cloud capabilities with features such as LLM text generation, ASR/STT, TTS and image generation. Each client owns its `contract.json` and API reference and can be installed independently. Cloud service and account infrastructure remain external; read the selected Skill for credentials, limits and authorized API use.
+Standalone clients in [skills/](skills/README.md#cloud-capabilities) extend cloud capabilities with features such as LLM text generation, ASR/STT, TTS, image generation and MQTT connection planning. Each client owns its `contract.json` and API reference and can be installed independently. Cloud service and account infrastructure remain external; read the selected Skill for credentials, limits and authorized API use.
 
 See the [free allowance table](skills/README.md#free-allowance) for monthly per-device usage and monthly totals across five devices. The features share one monthly device allowance; the rows are alternative usage estimates.
 

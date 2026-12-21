@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "codecraft_config.h"
 #include "bsp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -8,6 +9,7 @@
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(codecraft_config_start());
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

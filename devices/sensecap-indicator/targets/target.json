@@ -1,6 +1,8 @@
 {
   "default_variant": "gx",
-  "dependencies": [],
+  "dependencies": [
+    "platforms/esp-idf/components/codecraft_config"
+  ],
   "device": "sensecap-indicator",
   "example_dependencies": {
     "button_backlight": [
@@ -47,6 +49,8 @@
     "touch_read"
   ],
   "firmware": {
+    "config_transport": "uart-console",
+    "flash_baud_rate": 115200,
     "formats": [
       "bin"
     ],
