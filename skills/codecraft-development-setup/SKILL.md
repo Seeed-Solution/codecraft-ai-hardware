@@ -70,7 +70,7 @@ repository/application before changing the environment. Reuse an already matchin
 installation and activate it in the shell that will build. The published v0.5.0
 CLI lacks doctor; use the native version checks below without requiring an upgrade.
 Doctor only inspects the active environment; it never installs tools or updates locks.
-For ESP-IDF, activate the declared installation and verify idf.py --version. Linux source validation needs Python 3 and dtc. Arduino needs the declared FQBN and exact core/library versions. Preserve other toolchains; install missing prerequisites within authorization and report unresolved dependencies.
+For ESP-IDF, activate the declared installation and verify idf.py --version. Keep an ESP-IDF 6.0.2 workspace on a pure ASCII real path: a non-ASCII path corrupts `picolibc.specs`, and `codecraft` follows symlinks to that real path. Linux source validation needs Python 3 and dtc. Arduino needs the declared FQBN and exact core/library versions. Preserve other toolchains; install missing prerequisites within authorization and report unresolved dependencies.
 
 Commands use `codecraft <command>` from the selected repository or application root.
 Read that workspace's AGENTS.md before acting.

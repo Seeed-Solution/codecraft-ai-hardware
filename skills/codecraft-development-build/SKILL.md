@@ -82,5 +82,6 @@ a current successful build receipt. Never relock or rebuild implicitly after
 drift. See docs/development/firmware-images.md in the reference repository.
 
 For ESP-IDF source selection and BSP dependencies, follow [native composition rules](../../docs/development/application-workflow.md#native-composition).
+Keep ESP-IDF 6.0.2 application workspaces at pure ASCII real paths (no Chinese or other non-ASCII characters): non-ASCII paths corrupt `picolibc.specs` during compilation, and `codecraft` resolves symlinks to their real path, so symlinking from an ASCII path does not work around it.
 
 For assembly selection, export and revision-specific evidence, follow [hardware variant rules](../../docs/development/application-workflow.md#hardware-variants-and-evidence).
