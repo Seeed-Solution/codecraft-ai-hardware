@@ -92,14 +92,19 @@ refuse a firmware that contains a high-confidence plaintext secret, including a
 full `mgst_` token. Do not hand-write `post_flash_config` for Muse: `app create` and `app update`
 read the app-config embedded in the firmware image, fill `post_flash_config` and
 any missing `precheck_fields` from it, and reject a firmware that does not
-declare `sdk_token` as a required secret. Muse firmware embeds the app-config
-by linking `codecraft_config` in shared-console mode, because the Muse console
-already reads the port; see
-[Shared console](esp-application-configuration.md#shared-console). Keep the
-Muse console's `>sdk_token=` command as well, so the token still arrives when
-Hub falls back to it. A Muse image built without the embedded app-config has not
-adopted this write path and falls back to the legacy `>sdk_token=` write. See the official Skill's `tool-blocks.md` for the complete
-Muse flash block.
+declare `sdk_token` as a required secret. Do not modify a remote Muse SDK
+repository for this. After downloading the Muse Gadget SDK locally, run
+`python3 platforms/esp-idf/muse_gadget/integrate.py <muse-sdk>` from this
+repository. The script copies `codecraft_config` into that checkout, writes
+`app-config.json`, and hooks the existing Muse console so `{` lines are
+answered by the shared-console service; see
+[Shared console](esp-application-configuration.md#shared-console). Re-run the
+same command after an SDK update; `--check` fails when the checkout is not
+integrated. Keep the Muse console's `>sdk_token=` command as well, so the
+token still arrives when Hub falls back to it. A Muse image built without the
+embedded app-config has not adopted this write path and falls back to the
+legacy `>sdk_token=` write. See the official Skill's `tool-blocks.md` for the
+complete Muse flash block.
 
 The CLI supplies development-device credentials and does not export the Device
 API origin. After an active profile exists, list the development device and run

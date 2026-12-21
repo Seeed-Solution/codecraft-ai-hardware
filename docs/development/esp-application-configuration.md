@@ -123,6 +123,21 @@ component then installs no console driver and starts no task; the descriptor's
 Serial/JTAG. A reader that treats single bytes as commands must collect the
 whole `{` line before acting on any byte of it.
 
+Muse Gadget firmware is integrated in a local SDK checkout, not by editing a
+remote Muse repository:
+
+```sh
+python3 platforms/esp-idf/muse_gadget/integrate.py /path/to/muse-gadget-sdk
+python3 platforms/esp-idf/muse_gadget/integrate.py --check /path/to/muse-gadget-sdk
+```
+
+The script is idempotent. It keeps any extra fields already declared in
+`app-config.json`, and it rejects an `sdk_token` field that carries a default
+or a value. `sdk_token` is still required, secret, and limited to 64 bytes.
+After `config.set` stores a new token, the firmware copies it into Muse
+identity storage and restarts, because Muse reads that token only at boot.
+An invalid `mgst_` token is rejected with `invalid_fields` before it is saved.
+
 ## Board bindings and acceptance
 
 | ESP-IDF Target | Application transport | Build variants |

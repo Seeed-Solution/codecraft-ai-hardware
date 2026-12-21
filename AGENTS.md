@@ -182,7 +182,9 @@ npm package and bundled Skill; do not clone or build the CLI repository for
 installation. Every firmware upload, including Muse Gadget firmware, declares
 the flash parameters the installer must supply in `app-config.json`; a Muse SDK
 token is declared there as `sdk_token` and is never compiled into the firmware.
-See the
+For a local Muse Gadget SDK checkout, run
+`python3 platforms/esp-idf/muse_gadget/integrate.py <muse-sdk>` before building;
+do not edit a remote Muse SDK repository for this. See the
 [external tool guide](docs/development/sensecraft-cli.md#codecraft-device-api-onboarding).
 An ordinary build, local flash, or board
 change is not an upload request. Hardware facts remain owned by this repository;
