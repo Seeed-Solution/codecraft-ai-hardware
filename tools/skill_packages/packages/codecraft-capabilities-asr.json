@@ -2,14 +2,19 @@
   "api_version": "v1",
   "contract_version": "3.0.0",
   "files": {
-    "SKILL.md": "e1382d03538ef3211411c1c99e9e99ec677201bc905855890e6c09c3956e23d9",
+    "SKILL.md": "8d50b79a50cafd732e9978e34a596607cb97d7020eca4abf1b252073d015f250",
     "agents/openai.yaml": "828bd2d1997efa4825a6324fdad437e03d649dc76f429504d23f908dd4e6dfaf",
     "assets/device_auth.h": "a87327e80c1cc5d8b921a3500c944b0b0bcdd43f303693ec13d2768584cfb44d",
+    "assets/sensecap-watcher/main/CMakeLists.txt": "24280b943bb36957f86bf64284a21dfdbdf4c7f40d7b4057ed24e61c7f81a215",
+    "assets/sensecap-watcher/main/Kconfig.projbuild": "cfaf4ec78f8fd9d23a707471373a9116bd5d6996117494c7aa2459d123af9ec6",
+    "assets/sensecap-watcher/main/idf_component.yml": "6ac5b1d9763d2d7766da496465b41db621c965626663dabf48292e333b0d93c7",
+    "assets/sensecap-watcher/main/main.c": "843778b61512df251929d043eb87937c6dac65c1587845822db944d16dd8c5f1",
     "contract.json": "34698ae6c27a4de080d2527e93cb374b0b9f0f0ff3bf15372cadd6cb9d2c1cc7",
     "references/api.md": "035ef33103773ec2f8e6484250de362599437cf7b55a6e94e2bbafe9ffe867c9",
     "references/device-integration.md": "f2ef2ec8d66fd36050ab3af142afac02040a65f627a38b5a7d6dc549d29e3bb7",
     "references/onboarding.md": "e3253ece74f5bdd73011246363adf3e4ce501800f26fd43c5d867fe1889e8631",
     "references/realtime.md": "4f6927d8cae99486ece8e4ddba8af5620dc96689b3552dca2096bf7bfcdb83f5",
+    "references/sensecap-watcher.md": "3117b12f8e589e42a05235dc362e1f0cd803d48c296704d6e6a2196d29f97202",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
     "scripts/device_credentials.py": "150933751915fc07f2a50be9fa11453b6b3e4d291f6fcb4905a523fdf5e75628",
     "scripts/realtime.py": "b73fde7b770208f443ff9a61d451ed3c4d9a084322bca454d8f0fdaa6363d5f6",
@@ -31,5 +36,5 @@
     "repository": "codecraft-gadgets-cloud",
     "snapshot_date": "2026-11-17"
   },
-  "version": "4.0.0"
+  "version": "4.1.0"
 }

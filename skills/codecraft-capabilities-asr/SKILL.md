@@ -2,7 +2,7 @@
 name: codecraft-capabilities-asr
 description: Transcribe device audio with CodeCraft Gadgets Cloud using WAV file ASR/STT or realtime WebSocket streaming with partial/final results and session status queries. Use for CodeCraft MCU/Linux speech-recognition integration, transcription, or live captions; not for speech synthesis, two-way voice conversations, or speaker identification.
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
   api-version: "v1"
 ---
 
@@ -14,6 +14,7 @@ Use this skill to integrate the public API into MCU firmware or Linux applicatio
 
 - Missing API origin, EUI or DeviceKey: read [device onboarding](references/onboarding.md). It explains the gateway source, current CLI discovery limits, existing-device lookup, authorized creation and private credential import. Reuse available configuration; a missing origin does not require a new identity.
 - Native device development: read [MCU/Linux integration](references/device-integration.md) and the [capability API](references/api.md). Use the bundled [C header helper](assets/device_auth.h) where appropriate.
+- SenseCAP Watcher with ESP-IDF: start from the bundled push-to-talk firmware in [Watcher realtime ASR](references/sensecap-watcher.md). Reuse its microphone capture and protocol handling instead of writing new ones.
 - Workstation diagnostics: use the optional scripts below. Installing a skill does not grant access. Invoke only operations included in the user's task; do not expand one call into a batch or automatically provision a device.
 
 The service fixes the implementation for each capability. Do not send a `model`, provider, routing, or endpoint override. Do not disclose or infer underlying model names, provider identities or internal model IDs in explanations, examples, generated applications or logs. Describe the public capabilities, limits and free allowance only. Unsupported request fields are rejected.

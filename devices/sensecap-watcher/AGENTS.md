@@ -98,7 +98,9 @@ Pin facts with sources: [bsp_pins.h][bsp-pins].
 - `audio_tone` — 1 kHz sine on the ES8311 DAC + PA (I2S0), then a volume
   sweep; replays every 5 s.
 - `mic_level` — RMS level meter from the ES7243/ES7243E mic ADC (variant
-  auto-detected on I2C0), with a dBFS bar graph.
+  auto-detected on I2C0), with a dBFS bar graph. For speech recognition, start
+  from the push-to-talk firmware in the `codecraft-capabilities-asr` Skill
+  (`references/sensecap-watcher.md`), which is built on this example.
 - `sdcard_test` — mounts the microSD slot (SDSPI, second device on the
   shared SPI2 bus next to the camera; CS=GPIO46, detect on expander pin 4,
   rail on pin 8), writes and reads back a file, unmounts.
