@@ -1,0 +1,23 @@
+menu "Watcher PTT ASR"
+
+config WATCHER_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+
+config WATCHER_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+
+config WATCHER_API_ORIGIN
+    string "CodeCraft API origin (https://host, no path)"
+    default ""
+
+config WATCHER_DEVICE_EUI
+    string "Device EUI (16 hex characters)"
+    default ""
+
+config WATCHER_DEVICE_KEY
+    string "Device key (32 hex characters)"
+    default ""
+
+endmenu

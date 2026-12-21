@@ -2,7 +2,7 @@
 name: codecraft-capabilities-asr
 description: Transcribe device audio with CodeCraft Gadgets Cloud. Default is realtime HTTPS session create plus same-origin WSS PCM. Non-realtime is one HTTPS multipart upload of a complete WAV. Not for speech synthesis, two-way voice conversations, or speaker identification.
 metadata:
-  version: "4.0.2"
+  version: "4.2.0"
   api-version: "v1"
 ---
 
@@ -17,6 +17,7 @@ Write the device application immediately. Read the origin, EUI and DeviceKey fro
 - Missing origin, EUI or DeviceKey: follow [device onboarding](references/onboarding.md) and fetch them on the workstation. Do not ask the user for an EUI or DeviceKey. Account login and `auth add` do not return a DeviceKey. An account Access Key is not a DeviceKey.
 - Production Device API origin is `https://api-gateway.seeed.cc`. The test origin is `https://test-api-gateway.seeed.cc`, and only when the user selected the test environment. An existing `CODECRAFT_API_ORIGIN` wins. Export it before any helper call. Helpers do not choose a host.
 - Native device development: read [MCU/Linux integration](references/device-integration.md) and the [capability API](references/api.md). Use the bundled [C header helper](assets/device_auth.h) where appropriate.
+- SenseCAP Watcher with ESP-IDF: start from the bundled push-to-talk firmware in [Watcher realtime ASR](references/sensecap-watcher.md). Reuse its microphone capture and protocol handling instead of writing new ones.
 - Workstation diagnostics: use the optional scripts below. Installing a skill does not grant access. Invoke only operations included in the user's task. Do not create another device when `device devkit key` succeeds, and do not expand one call into a batch.
 
 The service fixes the implementation for each capability. Do not send a `model`, provider, routing, or endpoint override. Do not disclose or infer underlying model names, provider identities or internal model IDs in explanations, examples, generated applications or logs. Describe the public capabilities, limits and free allowance only. Unsupported request fields are rejected.

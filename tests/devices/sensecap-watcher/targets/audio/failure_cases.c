@@ -30,8 +30,13 @@ esp_err_t bsp_io_expander_set_level(int pin,int level)
 { assert(pin==BSP_EXP_PIN_PWR_CODEC_PA && level==1);return step(RAIL); }
 esp_err_t bsp_i2c0_get_bus(i2c_master_bus_handle_t *out)
 { TRY(BUS);*out=&bus_token;return ESP_OK; }
+void vTaskDelay(int ticks) { assert(ticks >= 0); }
 esp_err_t i2c_master_probe(i2c_master_bus_handle_t bus,int addr,int timeout)
-{ assert(bus==&bus_token && addr==0x13 && timeout==100);TRY(PROBE);return alternate?ESP_FAIL:ESP_OK; }
+{
+    assert(bus==&bus_token && (addr==0x13 || addr==0x14) && timeout==100);
+    if(addr==0x13) { TRY(PROBE);return alternate?ESP_FAIL:ESP_OK; }
+    return alternate?ESP_OK:ESP_FAIL;
+}
 esp_err_t i2s_new_channel(const i2s_chan_config_t *cfg,i2s_chan_handle_t *out_tx,i2s_chan_handle_t *out_rx)
 { assert(!tx.live && !rx.live && cfg->id==I2S_NUM_0);TRY(CHANNELS);tx.live=rx.live=true;*out_tx=&tx;*out_rx=&rx;return ESP_OK; }
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t h,const i2s_std_config_t *cfg)
@@ -40,6 +45,12 @@ esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t h,const i2s_std_config_t *
     assert(cfg->clk_cfg.sample_rate==BSP_AUDIO_SAMPLE_RATE && cfg->gpio_cfg.mclk==BSP_PIN_I2S_MCLK);
     if(h==&rx)assert(cfg->slot_cfg.slot_mask==I2S_STD_SLOT_RIGHT);
     TRY(h==&tx?TX_INIT:RX_INIT);h->initialized=true;return ESP_OK;
+}
+esp_err_t i2s_channel_reconfig_std_slot(i2s_chan_handle_t h,const i2s_std_slot_config_t *cfg)
+{
+    assert(h==&rx && h->live && h->initialized && !h->enabled);
+    assert(cfg->slot_mask==I2S_STD_SLOT_RIGHT);
+    return ESP_OK;
 }
 esp_err_t i2s_channel_enable(i2s_chan_handle_t h)
 { assert(h->live && h->initialized && !h->enabled);TRY(h==&tx?TX_ENABLE:RX_ENABLE);h->enabled=true;return ESP_OK; }
@@ -58,7 +69,7 @@ const audio_codec_ctrl_if_t *audio_codec_new_i2c_ctrl(audio_codec_i2c_cfg_t *cfg
 {
     assert(cfg->bus_handle==&bus_token);
     if(cfg->addr==0x30)return acquire(&spk_ctrl,SPK_CTRL);
-    assert(cfg->addr==(alternate?0x14:0x13));return acquire(&mic_ctrl,MIC_CTRL);
+    assert(cfg->addr==(alternate?0x28:0x26));return acquire(&mic_ctrl,MIC_CTRL);
 }
 const audio_codec_if_t *es8311_codec_new(es8311_codec_cfg_t *cfg)
 { assert(cfg->ctrl_if==&spk_ctrl && spk_ctrl.live && cfg->gpio_if==&gpio && gpio.live);return acquire(&spk_codec,SPK_CODEC); }
@@ -77,6 +88,7 @@ esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *cfg)
 int esp_codec_dev_open(esp_codec_dev_handle_t dev,esp_codec_dev_sample_info_t *cfg)
 {
     assert(dev->live && !dev->opened && data.live && cfg->sample_rate==BSP_AUDIO_SAMPLE_RATE);
+    if(dev==&mic)assert(cfg->channel_mask==ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1));
     TRY(dev==&speaker?OPEN_SPK:OPEN_MIC);dev->opened=true;return ESP_CODEC_DEV_OK;
 }
 void esp_codec_dev_delete(esp_codec_dev_handle_t dev)

@@ -2,14 +2,20 @@
   "api_version": "v1",
   "contract_version": "3.0.0",
   "files": {
-    "SKILL.md": "262eb2f5bc9384b4ab24d94482bd812150519a91671b080c79af4dec54bec2a9",
+    "SKILL.md": "d16302f56fb401c23d7b93cb017008fb56d78ffbdf344df2f272e66968471b30",
     "agents/openai.yaml": "60b2d3730f87a8a980620fdf6e5d504b31aab9f5ff2f65719b57b86b06b9bace",
     "assets/device_auth.h": "a87327e80c1cc5d8b921a3500c944b0b0bcdd43f303693ec13d2768584cfb44d",
+    "assets/sensecap-watcher/main/CMakeLists.txt": "24280b943bb36957f86bf64284a21dfdbdf4c7f40d7b4057ed24e61c7f81a215",
+    "assets/sensecap-watcher/main/Kconfig.projbuild": "cfaf4ec78f8fd9d23a707471373a9116bd5d6996117494c7aa2459d123af9ec6",
+    "assets/sensecap-watcher/main/idf_component.yml": "6ac5b1d9763d2d7766da496465b41db621c965626663dabf48292e333b0d93c7",
+    "assets/sensecap-watcher/main/main.c": "843778b61512df251929d043eb87937c6dac65c1587845822db944d16dd8c5f1",
+    "assets/sensecap-watcher/sdkconfig.defaults.append": "35a99b36c9ce3cf2c90a9e9b77f81908d1fe5af2f94c386ca191444233560918",
     "contract.json": "34698ae6c27a4de080d2527e93cb374b0b9f0f0ff3bf15372cadd6cb9d2c1cc7",
     "references/api.md": "f9a8acdb260e664de69ec0f693ae3542fb7906164e790db8f5a0035b59df644a",
     "references/device-integration.md": "8026434a602fca3d7b67829414e9edb45e7dd561989b6eeae5874cf3e88faa53",
     "references/onboarding.md": "cf135b572419771461b6f4aa4072b086bdfdff2f4f6588a69b25dbae2cbe4508",
     "references/realtime.md": "eb1caf9f99fe20da1ac1ea7f4d8c0764272f93a613c12061e42e2656f42f5992",
+    "references/sensecap-watcher.md": "62517bfbfe16a54c26cbe2a835eaf3ce04bc581e6ed78e498f9dd6bb0b67ce20",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",
     "scripts/device_credentials.py": "150933751915fc07f2a50be9fa11453b6b3e4d291f6fcb4905a523fdf5e75628",
     "scripts/realtime.py": "b73fde7b770208f443ff9a61d451ed3c4d9a084322bca454d8f0fdaa6363d5f6",
@@ -31,5 +37,5 @@
     "repository": "codecraft-gadgets-cloud",
     "snapshot_date": "2026-11-17"
   },
-  "version": "4.0.2"
+  "version": "4.2.0"
 }
