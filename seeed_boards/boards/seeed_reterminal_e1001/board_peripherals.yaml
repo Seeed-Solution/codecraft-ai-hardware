@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: Apache-2.0
+
+peripherals:
+  # devices/reterminal-e1001/targets/bsp/include/bsp_pins.h and src/bsp_button.c.
+  - name: gpio_green_button
+    type: gpio
+    role: io
+    config:
+      pin: 3
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+
+  - name: gpio_left_button
+    type: gpio
+    role: io
+    config:
+      pin: 4
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+
+  - name: gpio_right_button
+    type: gpio
+    role: io
+    config:
+      pin: 5
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+  # devices/reterminal-e1001/targets/bsp/src/bsp_led.c: idle high.
+  - name: gpio_status_led
+    type: gpio
+    role: io
+    config:
+      pin: 6
+      mode: GPIO_MODE_OUTPUT
+      default_level: 1
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_buzzer.c: start with zero duty.
+  - name: ledc_buzzer
+    type: ledc
+    config:
+      gpio_num: 45
+      speed_mode: LEDC_LOW_SPEED_MODE
+      channel: LEDC_CHANNEL_0
+      timer_sel: LEDC_TIMER_0
+      duty_resolution: LEDC_TIMER_10_BIT
+      freq_hz: 2000
+      duty: 0
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_i2c0_internal.c and bsp_charger.c.
+  # Native BSP drivers may own these buses. Initialize only when consuming them directly.
+  - name: i2c_sensors
+    type: i2c
+    role: master
+    init_skip: true
+    config:
+      port: 0
+      pins:
+        sda: 19
+        scl: 20
+      enable_internal_pullup: true
+      glitch_count: 7
+
+  - name: i2c_charger
+    type: i2c
+    role: master
+    init_skip: true
+    config:
+      port: 1
+      pins:
+        sda: 39
+        scl: 40
+      enable_internal_pullup: true
+      glitch_count: 7
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_battery.c: switched divider and ADC1_CH0.
+  - name: gpio_battery_divider_enable
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 21
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  - name: adc_battery
+    type: adc
+    role: oneshot
+    init_skip: true
+    config:
+      unit_id: ADC_UNIT_1
+      channel_id: 0
+      atten: ADC_ATTEN_DB_12
+      bit_width: ADC_BITWIDTH_12
+
+  # devices/reterminal-e1001/targets/bsp/include/bsp_pins.h: expansion UART1.
+  - name: uart_expansion
+    type: uart
+    init_skip: true
+    config:
+      uart_num: 1
+      tx_io_num: 17
+      rx_io_num: 18
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_mic.c and examples/board_health/main/main.c.
+  - name: gpio_mic_enable
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 38
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  - name: i2s_mic
+    type: i2s
+    role: master
+    format: pdm-in
+    init_skip: true
+    config:
+      port: 0
+      sample_rate_hz: 16000
+      data_bit_width: 16
+      slot_mode: I2S_SLOT_MODE_MONO
+      slot_mask: I2S_PDM_SLOT_LEFT
+      pins:
+        clk: 42
+        din: 41
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_sdcard.c and bsp_epd.c: shared SPI2.
+  # Keep the active-low e-paper chip select inactive during card traffic.
+  - name: gpio_epd_chip_select
+    type: gpio
+    role: io
+    config:
+      pin: 10
+      mode: GPIO_MODE_OUTPUT
+      default_level: 1
+
+  - name: spi_shared
+    type: spi
+    role: master
+    init_skip: true
+    config:
+      spi_bus_config:
+        spi_port: SPI2_HOST
+        sclk_io_num: 7
+        mosi_io_num: 9
+        miso_io_num: 8
+        max_transfer_sz: 4000
+
+  # devices/reterminal-e1001/targets/bsp/src/bsp_sdcard.c: TPS22916 enable and detect.
+  - name: gpio_sd_enable
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 16
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  - name: gpio_sd_detect
+    type: gpio
+    role: io
+    config:
+      pin: 15
+      mode: GPIO_MODE_INPUT
+      pull_up: true

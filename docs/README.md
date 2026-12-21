@@ -22,6 +22,8 @@ Only README files have Chinese counterparts. Engineering guidance, rules, Skills
 - [Host test ownership and focused execution](development/testing.md)
 - [CI impact selection and aggregate result](development/ci.md)
 - [ESP-IDF BSP composition and layout](development/native-compositions.md)
+- [ESP-IDF Lite](development/watcher-lite.md) — experimental ESP32-S3 builds, multi-device offline kits and M0–M11 acceptance criteria.
+- [ESP-IDF Lite distribution](development/lite-distribution.md) — signed registries, offline project creation, per-board ZIPs and M12–M17 acceptance criteria.
 - [Hardware variants and native build selection](development/hardware-variants.md)
 - [Firmware image delivery and TODOs](development/firmware-images.md)
 - [Generated Skill inventory](skill-inventory.json)

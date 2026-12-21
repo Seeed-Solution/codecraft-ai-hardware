@@ -79,6 +79,38 @@ listing or README claim.
    Unchanged firmware and native build inputs do not require compilation or
    native toolchain setup.
 
+#### First application from a repository link
+
+For a new application, read the root [README](README.md) and follow the
+[first-run guide](docs/development/agent-client-setup.md#first-run-from-a-repository-link)
+**before** installing the stable CLI, Rust or an SDK. Keep the repository and
+branch the user supplied. A board and a goal are sufficient to start. Do not
+require the user to name a backend, package, example or Skill.
+
+- When the user asks for a plan first, use the ideate workflow. Separate
+  authorized environment preparation from implementation. Present the plan
+  before creating an application, changing Git state or running a build.
+- Respect explicit choices, configured trusted sources, offline restrictions
+  and existing project locks. For new ESP32-S3 projects, match the application
+  inputs **and requested output** to the verified CLI and profile. Prefer a
+  supplied [current local kit](docs/development/agent-client-setup.md#use-a-current-local-kit)
+  when compatible. If no other source was selected and downloads are allowed,
+  select the [Lite Preview 3 release](https://github.com/Seeed-Solution/codecraft-ai-hardware/releases/tag/lite-preview.3)
+  for a compatible ESP32-S3 application BIN or factory image. Choose the
+  exact development host from the [download table](README.md#start-with-a-board-and-an-idea)
+  (macOS arm64, Windows x64 or Linux x64). Download only the Sticky display
+  ZIP for `esp-idf/reterminal-sticky` + `epd_hello`. Use the multi-device ZIP
+  for other matching profiles. Follow the [independent pins and host commands](docs/development/agent-client-setup.md#prepare-the-lite-preview)
+  before running the bundled CLI. Use `setup --auto` with the verified kit
+  and the exact project export. The Mac files retain Preview 2 hashes.
+  Do not use a Release URL as a signed registry or substitute Preview 1.
+- If no trusted profile fits, explain the missing capability and the expected
+  installation cost before selecting Full. Never silently install Full after
+  a Lite failure. A request for a flashable image stops at verified artifacts
+  unless the user also authorizes a device write.
+- For requested application version control, scope Git to the private application.
+  Keep the reference checkout and downloaded kit out of application commits.
+
 Before AI-assisted development, all five skills MUST be installed and available:
 `codecraft-development-develop`, `codecraft-development-setup`, `codecraft-development-build`,
 `codecraft-development-device-test`, and `codecraft-development-debug`. Maintained sources are in
@@ -103,6 +135,7 @@ a failed operation must be diagnosed through `codecraft-development-debug` befor
 | Arduino board work | `devices/<board>/AGENTS.md`, `platforms/arduino/AGENTS.md`, `devices/<board>/targets/target.json`, matching entry in `docs/vendor-sources.md` |
 | New board | Part II, `docs/development/ai-guide.md` onboarding section, platform rules, `docs/vendor-sources.md` |
 | Build, tests, dependencies, partitions | `skills/codecraft-development-build/SKILL.md`, device knowledge entry, Target manifest and platform configuration (`sdkconfig.defaults`, `target.json`, as applicable) |
+| Experimental local Lite builds from existing ESP-IDF sources | Follow [Lite source builds](docs/development/lite-source.md) with a trusted local registry, pinned public key and matching CLI. Keep the original workspace and locks intact. Report unmatched inputs before selecting another backend. |
 | Firmware image planning, merging or verification | `docs/development/firmware-images.md`, `skills/codecraft-development-build/SKILL.md`, Target firmware profile and Platform implementation |
 | Flashing or on-device testing | `skills/codecraft-development-device-test/SKILL.md`, `tests/AGENTS.md`, board deployment instructions |
 | Diagnosis | `skills/codecraft-development-debug/SKILL.md`, failing command/output and affected board context |

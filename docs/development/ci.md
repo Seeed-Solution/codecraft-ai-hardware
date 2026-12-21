@@ -111,6 +111,81 @@ dependency boundaries are proven. Reuse of previous native artifacts requires
 separate validation of actual native inputs and toolchain identity; this planner
 does not relabel historical evidence or implement artifact caching.
 
+## ESP-IDF compiler cache
+
+The ESP-IDF job restores a bounded ccache directory inside the mounted checkout.
+Its archive key selects the runner, IDF release, chip, board and native inputs.
+Fallback archives can seed another board on the same toolchain. Ccache checks
+the compiler content and individual compilation inputs before returning an object.
+Every selected reference and clean exported project still runs its native build
+and produces a current result. An empty cache is populated by that build.
+
+### Cold and warm builds on a fresh Linux machine
+
+Use a fresh Docker container for each sample. Choose a Linux CodeCraft binary
+built from the revision under test and matching the image architecture. Record
+the image digest and time the image pull separately from firmware compilation.
+This example uses the existing reSpeaker Lite Wi-Fi project. Supply an absolute
+binary path in `CODECRAFT_LINUX_BIN` and run from the matching reference checkout.
+The snapshot includes working-tree edits to tracked files. Include every native
+input in that snapshot when benchmarking a new file.
+
+```sh
+set -e
+CODECRAFT_PERF_DIR=$(mktemp -d)
+mkdir "$CODECRAFT_PERF_DIR/reference" "$CODECRAFT_PERF_DIR/results"
+git ls-files -z > "$CODECRAFT_PERF_DIR/tracked"
+tar -cf "$CODECRAFT_PERF_DIR/reference.tar" --null -T "$CODECRAFT_PERF_DIR/tracked"
+tar -xf "$CODECRAFT_PERF_DIR/reference.tar" -C "$CODECRAFT_PERF_DIR/reference"
+CODECRAFT_PERF_CACHE=$(docker volume create)
+CODECRAFT_PERF_RESTORED=$(docker volume create)
+CODECRAFT_PERF_IMAGE=espressif/idf:v6.0.2
+time docker pull "$CODECRAFT_PERF_IMAGE"
+docker image inspect --format '{{.Os}}/{{.Architecture}} {{index .RepoDigests 0}}' \
+  "$CODECRAFT_PERF_IMAGE" > "$CODECRAFT_PERF_DIR/results/image.txt"
+for sample in cold warm; do
+  objects=$CODECRAFT_PERF_CACHE
+  if [ "$sample" = warm ]; then
+    docker run --rm --entrypoint tar \
+      --mount "type=volume,src=$CODECRAFT_PERF_CACHE,dst=/objects,readonly" \
+      --mount "type=bind,src=$CODECRAFT_PERF_DIR/results,dst=/results" \
+      "$CODECRAFT_PERF_IMAGE" -C /objects -czf /results/objects.tar.gz .
+    time docker run --rm --entrypoint tar \
+      --mount "type=volume,src=$CODECRAFT_PERF_RESTORED,dst=/objects" \
+      --mount "type=bind,src=$CODECRAFT_PERF_DIR/results,dst=/results,readonly" \
+      "$CODECRAFT_PERF_IMAGE" -C /objects -xzf /results/objects.tar.gz
+    objects=$CODECRAFT_PERF_RESTORED
+  fi
+  docker run --rm \
+    --mount "type=bind,src=$CODECRAFT_PERF_DIR/reference,dst=/reference,readonly" \
+    --mount "type=bind,src=$CODECRAFT_LINUX_BIN,dst=/usr/local/bin/codecraft,readonly" \
+    --mount "type=bind,src=$CODECRAFT_PERF_DIR/results,dst=/results" \
+    --mount "type=volume,src=$objects,dst=/ccache" \
+    -e CCACHE_DIR=/ccache -e CCACHE_COMPILERCHECK=content -e SAMPLE="$sample" \
+    "$CODECRAFT_PERF_IMAGE" bash -eu -c '
+      app="/tmp/project-$SAMPLE"
+      codecraft --root /reference new --target esp-idf/respeaker-lite \
+        --example wifi_scan --output "$app" > "/results/$SAMPLE-new.json"
+      codecraft lock-project "$app" --toolchain > "/results/$SAMPLE-lock.json"
+      TIMEFORMAT="%3R"
+      { time codecraft build-project "$app" > "/results/$SAMPLE.json"; } \
+        2> "/results/$SAMPLE.seconds"
+    '
+done
+```
+
+The cold sample fills the empty volume. The warm sample restores that archive
+into another empty volume and starts with a new application path, CMake tree
+and container filesystem. On another computer, transfer the archive and measure
+its download separately. Check both exit results, toolchain identities, total seconds and
+per-build cache counters. For a comparison with an earlier CLI, repeat with its
+matching source snapshot and an independent cache volume. For iterative changes,
+repeat each scenario three times on the same host and compare median wall time.
+Record image or toolchain setup, clean build, warm new export, unchanged build
+and a one-file edit separately. Recheck an edited header and both Indicator
+variants after changes to cache identity. Remove the dedicated volumes with
+`docker volume rm "$CODECRAFT_PERF_CACHE" "$CODECRAFT_PERF_RESTORED"` when measurements finish.
+
 ## Compiled CLI cache
 
 The `cli` job calls `.github/workflows/cli.yml`. It pins Rust 1.89.0 and builds

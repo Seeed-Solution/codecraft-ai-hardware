@@ -1,0 +1,87 @@
+name: Watcher Lite native comparisons
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: X64
+            host: x86_64-unknown-linux-gnu
+          - os: macos-15
+            arch: ARM64
+            host: aarch64-apple-darwin
+          - os: windows-latest
+            arch: X64
+            host: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.89.0
+      IDF_REVISION: 7101770dc6db2667b3c477cc31365dd1acd6db4e
+      CCACHE_DISABLE: '1'
+    steps:
+      - name: Keep Windows paths short and preserve LF in both checkouts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          $root = Join-Path ([IO.Path]::GetPathRoot($env:RUNNER_TEMP)) 'cc'
+          New-Item -ItemType Directory -Path "$root\t" | Out-Null
+          "TMP=$root\t" >> $env:GITHUB_ENV
+          "TEMP=$root\t" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$root\cargo" >> $env:GITHUB_ENV
+          "IDF_TOOLS_PATH=$root\tools" >> $env:GITHUB_ENV
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison gperf python3-venv cmake ninja-build libffi-dev libssl-dev libusb-1.0-0
+      - name: Prepare the pinned producer SDK and Rust compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = '${{ matrix.arch }}'
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -vV | tr -d '\r' | grep -Fx 'host: ${{ matrix.host }}'
+          git clone --depth 1 --branch v6.0.2 https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/idf"
+          cd "$RUNNER_TEMP/idf"
+          test "$(git rev-parse HEAD)" = "$IDF_REVISION"
+          git submodule update --init --recursive --depth 1
+      - name: Compare the eight native examples on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          export IDF_TOOLS_PATH="$RUNNER_TEMP/espressif"
+          "$RUNNER_TEMP/idf/install.sh" esp32s3
+          . "$RUNNER_TEMP/idf/export.sh"
+          test "$IDF_PATH" -ef "$RUNNER_TEMP/idf"
+          cargo test --locked --release --package codecraft --test lite_matrix -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/matrix.log"
+      - name: Compare the eight native examples on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/idf/install.ps1" esp32s3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          . "$env:RUNNER_TEMP/idf/export.ps1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:IDF_PATH -ne (Resolve-Path "$env:RUNNER_TEMP/idf").Path) { throw 'Wrong active ESP-IDF' }
+          cargo test --locked --release --package codecraft --test lite_matrix -- --ignored --nocapture 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP/matrix.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Require all eight kit comparisons
+        shell: bash
+        run: |
+          # Cargo exits successfully even if no ignored tests were selected.
+          grep -E '^Watcher kit passed: profiles=8 kit_sha256=[0-9a-f]{64}' "$RUNNER_TEMP/matrix.log"

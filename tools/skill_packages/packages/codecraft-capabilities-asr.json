@@ -13,7 +13,7 @@
     "contract.json": "34698ae6c27a4de080d2527e93cb374b0b9f0f0ff3bf15372cadd6cb9d2c1cc7",
     "references/api.md": "f9a8acdb260e664de69ec0f693ae3542fb7906164e790db8f5a0035b59df644a",
     "references/device-integration.md": "8026434a602fca3d7b67829414e9edb45e7dd561989b6eeae5874cf3e88faa53",
-    "references/onboarding.md": "cf135b572419771461b6f4aa4072b086bdfdff2f4f6588a69b25dbae2cbe4508",
+    "references/onboarding.md": "72a309b004c9e5f5c4142db5dd143f5fcebbb1d4fa62f9f585ab37095663963a",
     "references/realtime.md": "eb1caf9f99fe20da1ac1ea7f4d8c0764272f93a613c12061e42e2656f42f5992",
     "references/sensecap-watcher.md": "62517bfbfe16a54c26cbe2a835eaf3ce04bc581e6ed78e498f9dd6bb0b67ce20",
     "scripts/device_api.py": "0d418b066ddb816aa9beb4e2a13e9a5269b2664990ef54cb6ceebb39518c9ea2",

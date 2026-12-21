@@ -8,6 +8,11 @@ autotests = false
 build = false
 
 [dependencies]
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+fs2 = "=0.4.3"
+zstd = { version = "=0.13.3", default-features = false }
+ed25519-dalek = "=2.2.0"
+zeroize = "=1.9.2"
 anyhow = "=1.0.102"
 tempfile = "=3.27.0"
 quick-xml = "=0.37.5"
@@ -17,6 +22,7 @@ clap = { version = "=4.6.0", features = ["derive"] }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.149"
 sha2 = "=0.10.9"
+md-5 = "=0.10.6"
 regex = "=1.12.3"
 walkdir = "=2.5.0"
 percent-encoding = "=2.3.2"
@@ -25,6 +31,9 @@ zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
 
 [dev-dependencies]
 
@@ -63,3 +72,66 @@ path = "../../tests/tools/cli/onboarding.rs"
 [[test]]
 name = "configuration"
 path = "../../tests/tools/cli/configuration.rs"
+
+[[test]]
+name = "lite_source"
+path = "../../tests/tools/cli/lite_source.rs"
+
+[[test]]
+name = "lite"
+path = "../../tests/tools/cli/lite.rs"
+
+[[test]]
+name = "lite_diagnostics"
+path = "../../tests/tools/cli/lite_diagnostics.rs"
+
+[[test]]
+name = "lite_bundle"
+path = "../../tests/tools/cli/lite_bundle.rs"
+
+[[test]]
+name = "lite_index"
+path = "../../tests/tools/cli/lite_index.rs"
+
+[[test]]
+name = "lite_matrix"
+path = "../../tests/tools/cli/lite_matrix.rs"
+
+[[test]]
+name = "lite_bench"
+path = "../../tests/tools/cli/lite_bench.rs"
+
+[[test]]
+name = "lite_metrics"
+path = "../../tests/tools/cli/lite_metrics.rs"
+
+[[test]]
+name = "lite_convert"
+path = "../../tests/tools/cli/lite_convert.rs"
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "macos"))'.dependencies]
+sha2 = { version = "=0.10.9", features = ["asm"] }
+
+[[test]]
+name = "lite_install"
+path = "../../tests/tools/cli/lite_install.rs"
+
+[[test]]
+name = "lite_registry_matrix"
+path = "../../tests/tools/cli/lite_registry_matrix.rs"
+
+[[test]]
+name = "lite_factory"
+path = "../../tests/tools/cli/lite_factory.rs"
+
+[[test]]
+name = "lite_partitions"
+path = "../../tests/tools/cli/lite_partitions.rs"
+
+[[test]]
+name = "lite_multi"
+path = "../../tests/tools/cli/lite_multi.rs"
+
+[[test]]
+name = "lite_store"
+path = "../../tests/tools/cli/lite_store.rs"

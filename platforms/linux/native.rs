@@ -22,8 +22,7 @@ impl Adapter for Linux {
             ),
         }
     }
-    fn build(&self, root: &Path, t: &J) -> Result<Vec<J>> {
-        let tc = self.probe(root, t)?;
+    fn build_probed(&self, root: &Path, t: &J, tc: &J) -> Result<Vec<J>> {
         let base = safe(root, s(&t["path"])?)?;
         let mut rows = vec![];
         for ex in strings(&t["examples"])? {
@@ -40,7 +39,7 @@ impl Adapter for Linux {
                         .to_string_lossy()
                         .into(),
                 ],
-                &tc,
+                tc,
             )?);
         }
         let out = root.join(".codecraft/builds").join(s(&t["device"])?);
@@ -65,7 +64,7 @@ impl Adapter for Linux {
                     out.join(format!("{stem}.dtbo")).to_string_lossy().into(),
                     path.to_string_lossy().into(),
                 ],
-                &tc,
+                tc,
             )?);
         }
         Ok(rows)

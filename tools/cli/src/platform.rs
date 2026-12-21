@@ -2,15 +2,65 @@
 use crate::util::*;
 use anyhow::{bail, Result};
 use std::path::Path;
+use std::{ffi::OsStr, time::Duration};
+pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_secs(1800);
 #[path = "../../../platforms/arduino/native.rs"]
 pub mod arduino;
 #[path = "../../../platforms/esp-idf/native.rs"]
 pub mod esp_idf;
+pub use esp_idf::lite::diagnostics as lite_diagnostics;
+pub use esp_idf::lite::source as lite_source;
 #[path = "../../../platforms/linux/native.rs"]
 pub mod linux;
 pub trait Adapter {
+    /// Check a single projected case using declarations only. Never probe or build.
+    fn lite_candidate(&self, _target: &J, _inputs: &Graph) -> Result<()> {
+        Err(unsupported(
+            "Lite profiles are unavailable for this platform",
+        ))
+    }
+    fn lite_inspect(
+        &self,
+        _root: &Path,
+        _lock: &J,
+        _package: &Path,
+        _pin: &str,
+        _original: bool,
+    ) -> Result<J> {
+        Err(unsupported(
+            "Lite profiles are unavailable for this platform",
+        ))
+    }
+    fn lite_capture(&self, _root: &Path, _lock: &J, _dest: &Path) -> Result<J> {
+        Err(unsupported("Lite capture is unavailable for this platform"))
+    }
+    fn lite_build(
+        &self,
+        _root: &Path,
+        _lock: &J,
+        _package: &Path,
+        _pin: &str,
+        _previous: &J,
+    ) -> Result<J> {
+        Err(unsupported("Lite build is unavailable for this platform"))
+    }
     fn probe(&self, root: &Path, target: &J) -> Result<J>;
-    fn build(&self, root: &Path, target: &J) -> Result<Vec<J>>;
+    fn build(&self, root: &Path, target: &J) -> Result<Vec<J>> {
+        self.build_probed(root, target, &self.probe(root, target)?)
+    }
+    fn build_probed(&self, root: &Path, target: &J, toolchain: &J) -> Result<Vec<J>>;
+    fn lite_image_layout(
+        &self,
+        _root: &Path,
+        _target: &J,
+        _device: &J,
+        _package: &Path,
+        _receipt: &J,
+    ) -> Result<J> {
+        Err(unsupported(
+            "Lite factory images are unavailable for this platform",
+        ))
+    }
     fn image_layout(
         &self,
         _root: &Path,
@@ -43,13 +93,7 @@ pub fn adapter(stack: &str) -> Result<Box<dyn Adapter>> {
     })
 }
 pub fn command(root: &Path, name: &str, argv: &[String], toolchain: &J) -> Result<J> {
-    command_timeout(
-        root,
-        name,
-        argv,
-        toolchain,
-        std::time::Duration::from_secs(1800),
-    )
+    command_timeout(root, name, argv, toolchain, BUILD_TIMEOUT)
 }
 pub fn command_timeout(
     root: &Path,
@@ -57,6 +101,16 @@ pub fn command_timeout(
     argv: &[String],
     toolchain: &J,
     timeout: std::time::Duration,
+) -> Result<J> {
+    command_with_env(root, name, argv, toolchain, timeout, &[])
+}
+pub(crate) fn command_with_env(
+    root: &Path,
+    name: &str,
+    argv: &[String],
+    toolchain: &J,
+    timeout: Duration,
+    env: &[(&str, &OsStr)],
 ) -> Result<J> {
     use serde_json::json;
     use std::{
@@ -70,6 +124,7 @@ pub fn command_timeout(
     let file = fs::File::create(&log)?;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
+        .envs(env.iter().copied())
         .current_dir(root)
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file));
@@ -125,7 +180,7 @@ pub fn command_timeout(
         Err(e) => ("not_run", e.to_string(), None),
     };
     Ok(
-        json!({"name":name,"status":status,"reason":reason,"exit_code":code,"command":argv,"toolchain":toolchain,"log":log.strip_prefix(root)?.to_string_lossy(),"log_sha256":digest(&log)?}),
+        json!({"name":name,"status":status,"reason":reason,"exit_code":code,"command":argv,"toolchain":toolchain,"duration_ms":started.elapsed().as_millis(),"log":log.strip_prefix(root)?.to_string_lossy(),"log_sha256":digest(&log)?}),
     )
 }
 

@@ -22,6 +22,8 @@
 - [主机测试归属与定向执行](development/testing.md)
 - [CI 影响范围选择与汇总结果](development/ci.md)
 - [ESP-IDF BSP 组合与布局](development/native-compositions.md)
+- [ESP-IDF Lite](development/watcher-lite.md) — 实验性 ESP32-S3 构建、多设备离线包和 M0–M11 验收标准。
+- [ESP-IDF Lite 分发](development/lite-distribution.md) — 签名索引、离线创建项目、单板 ZIP 包和 M12–M17 验收标准。
 - [硬件变体与原生构建选择](development/hardware-variants.md)
 - [固件镜像交付与 TODO](development/firmware-images.md)
 - [生成的 Skill 索引](skill-inventory.json)

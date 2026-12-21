@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeCraft Lite Packaging"
+  short_description: "Build and verify ESP-IDF Lite kits and registry indexes"
+  default_prompt: "Use $codecraft-development-lite-package to prepare and check a local Lite kit for one ESP-IDF board and report any gaps before distribution."

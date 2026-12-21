@@ -49,10 +49,27 @@ explicit default permission, unknown prerequisites/resources and source drift.
 Per-client cases live under tests/skills/<skill-id>/. Domain tests prohibit
 hardware Catalog imports from Skill checks, verify application dispatch uses its
 explicit path, and exercise native-only plus selected-Skill exports for every
-Target/variant. All eight workflow contexts work in isolated exports; their
+Target/variant. All eight application workflow contexts work in isolated exports; their
 source graph includes the selected Platform and portable guidance. Native-only
 runs reject cloud imports. Synthetic policy tests are not a second live service
 or measured billing evidence.
+
+## ESP-IDF Lite distribution
+
+For [contributor Skill](codecraft-development-lite-package/SKILL.md) changes,
+check that the directory, SKILL.md name and Agent invocation agree and that
+its references resolve after copying the whole directory. Apply the root
+documentation checks. Changes to these instructions alone need no native build.
+
+For Lite CLI changes, run the affected Rust host tests, including
+`cargo test --locked --package codecraft --test lite` for registry, kit
+and candidate behavior. The opt-in `lite_matrix` and `lite_registry_matrix`
+tests are separate from static validation. For requested package acceptance,
+follow [Lite distribution](../docs/development/lite-distribution.md).
+Record each host and profile separately. A passing archive check leaves
+compilation, physical operation and publication unverified.
+
+## Repository checks
 
 Standalone release tests live in tests/tools/cli/skill_maintenance.rs. They verify identical candidate bytes, explicit version changes, real isolated candidate/client conformance, source/candidate drift rejection, transactional rollback and retained recovery backups. Public-entry tests check JSON, typed errors and exit codes, source-locked exports and explicit relocking. Reference validation rejects application roots; both the application build command and direct adapter builds check the current source lock and actual toolchain. Clean export checks preserve the requested example across every selected variant, and retained evidence must cover all native cases for that selection, including overlays. README/Skill/CI commands use codecraft; repository-only release maintenance is not required by exported applications.
 

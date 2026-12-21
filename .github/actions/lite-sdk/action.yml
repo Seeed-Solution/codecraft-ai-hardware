@@ -1,0 +1,43 @@
+name: Native ESP32-S3 preview producer
+description: Install ESP-IDF at the reviewed revision in a short private path.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: '3.12'
+    - name: Check out the producer SDK and its pinned submodules
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$RUNNER_ARCH" = X64
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          root=D:/cc
+        else
+          root=/tmp/cc
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build flex bison gperf libusb-1.0-0
+        fi
+        umask 077
+        mkdir "$root" "$root/t" "$root/pairs"
+        for key in TMPDIR TEMP TMP; do echo "$key=$root/t" >> "$GITHUB_ENV"; done
+        echo "WORK=$root" >> "$GITHUB_ENV"
+        echo "IDF_TOOLS_PATH=$root/tools" >> "$GITHUB_ENV"
+        echo "CODECRAFT_LITE_KIT_INPUT=$root/pairs" >> "$GITHUB_ENV"
+        git clone -q --branch v6.0.2 --depth 1 https://github.com/espressif/esp-idf.git "$root/idf"
+        cd "$root/idf"
+        test "$(git rev-parse HEAD)" = 7101770dc6db2667b3c477cc31365dd1acd6db4e
+        git submodule update --init --recursive --depth 1 --jobs 6
+        git diff --quiet HEAD
+        if git submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+    - name: Install ESP32-S3 tools on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        "$WORK/idf/install.sh" esp32s3
+    - name: Install ESP32-S3 tools on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        & "$env:WORK/idf/install.ps1" esp32s3
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }

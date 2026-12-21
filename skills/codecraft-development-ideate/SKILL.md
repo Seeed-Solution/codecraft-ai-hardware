@@ -16,6 +16,18 @@ For a new application, read the root contract and [project workspace guide](../.
 
 Run `codecraft discover` for actual candidates, then `codecraft context --target <platform>/<device> --task ideate` for each selected candidate. Read the returned device facts, references and native bindings before relying on them. A brief records user intent; build or physical support comes only from current source-bound evidence. Use an actual registered standalone Skill contract for cloud requirements; no credential or real API operation is implied by ideation.
 
-Write the confirmed brief as JSON using only name, purpose, target_users, scenarios and bom. Each BOM entry has item, quantity and source; unknown quantity/source use null. Put the brief in ignored local storage such as `projects/<name>.brief.json`. Generate a new workspace with `codecraft new --target <platform>/<device> --example <example> --output projects/<name> --brief projects/<name>.brief.json`. Explicit external output directories also work. Do not overwrite an existing project or edit a generated AGENTS region by hand.
+When the user asks for a plan first, present the proposed scope, constraints,
+open decisions and acceptance checks before creating a project or compiling.
+An ordinary requirements discussion does not require a custom `--brief`.
+For an eligible [Lite project](../../docs/development/application-workflow.md#esp-idf-lite),
+hand the selection to setup and develop without creating a Full export.
+
+For a Full project with a confirmed brief, write JSON using only name, purpose,
+target_users, scenarios and bom. Each BOM entry has item, quantity and source.
+Use null for unknown quantity or source. Put the brief in ignored local storage
+such as `projects/<name>.brief.json`. Generate a new workspace with
+`codecraft new --target <platform>/<device> --example <example> --output projects/<name> --brief projects/<name>.brief.json`.
+Explicit external output directories also work. Do not overwrite an existing
+project or edit a generated AGENTS region by hand.
 
 Hand the selected Target, unresolved constraints and generated project to codecraft-development-setup and codecraft-development-develop. Use codecraft-development-build and codecraft-development-validate for actual checks, codecraft-development-debug for failed operations, and codecraft-development-device-test only within explicit device-write authorization. Ideation itself does not install a toolchain, flash a device, call a cloud API or publish anything.

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 const MAX_INTEGER: i64 = 9_007_199_254_740_991;
 const MAX_RECORD_BYTES: usize = 8192;
-const MARKER: &[u8] = b"CODECRAFT_CONFIG_V2\n";
+const MARKER: &[u8] = b"CODECRAFT_CONFIG_V2";
 
 fn only_keys(value: &J, allowed: &[&str]) -> Result<()> {
     ensure!(
@@ -125,18 +125,25 @@ pub fn validate(schema: &J) -> Result<()> {
 }
 
 pub fn from_image(bytes: &[u8]) -> Result<Option<J>> {
+    // CMake configure_file emits native newlines. The device reads the
+    // payload after LF in either encoding. Count both forms together so a
+    // mixed-ending image cannot hide a second descriptor.
     let mut markers = bytes
         .windows(MARKER.len())
         .enumerate()
-        .filter(|(_, w)| *w == MARKER);
-    let Some((start, _)) = markers.next() else {
+        .filter(|(_, w)| *w == MARKER)
+        .filter_map(|(start, _)| {
+            let tail = &bytes[start + MARKER.len()..];
+            tail.strip_prefix(b"\n")
+                .or_else(|| tail.strip_prefix(b"\r\n"))
+        });
+    let Some(data) = markers.next() else {
         return Ok(None);
     };
     ensure!(
         markers.next().is_none(),
         "Ambiguous application configuration descriptor"
     );
-    let data = &bytes[start + MARKER.len()..];
     let end = data
         .iter()
         .take(32769)

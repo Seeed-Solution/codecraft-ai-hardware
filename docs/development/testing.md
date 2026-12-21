@@ -56,6 +56,17 @@ without running test bodies. Imports must therefore have no hardware, network
 or repository-mutation side effects. Live services and physical acceptance
 remain separate, explicitly scoped workflows.
 
+## ESP-IDF Lite release checks
+
+Run `cargo test --locked --release -p codecraft --test lite registry_` for
+synthetic keys, local files, loopback transport, tampering and offline creation.
+The two opt-in suites `lite_matrix` and `lite_registry_matrix` exercise actual
+builds. The first captures Full and Lite pairs and produces a pristine kit.
+The second consumes that kit through an isolated signed registry. Both
+require explicit selection with `--ignored`. See
+[Lite distribution](lite-distribution.md) for the inputs and timing gates.
+These suites do not write to a board.
+
 ## Owners
 
 | Location | Responsibility |

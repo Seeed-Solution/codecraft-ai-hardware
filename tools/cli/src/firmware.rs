@@ -1,22 +1,29 @@
 //! Source-bound firmware receipts and immutable release orchestration.
-use crate::{catalog::Catalog, platform, project, util::*};
+use crate::{catalog::Catalog, lite, platform, project, util::*};
 use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-struct Guard(PathBuf);
+pub(crate) struct Guard(PathBuf);
 impl Drop for Guard {
     fn drop(&mut self) {
         let _ = fs::remove_dir(&self.0);
     }
 }
-fn guard(root: &Path, id: &str) -> Result<Guard> {
-    let path = root
-        .join(".codecraft/firmware/locks")
-        .join(identity(&json!(id)));
-    fs::create_dir_all(path.parent().unwrap())?;
+pub(crate) fn guard(root: &Path, id: &str) -> Result<Guard> {
+    let mut path = root.canonicalize()?;
+    for part in [".codecraft", "firmware", "locks"] {
+        path.push(part);
+        ensure!(!path.is_symlink(), "Redirected firmware state directory");
+        fs::create_dir_all(&path)?;
+        ensure!(
+            path.canonicalize()? == path,
+            "Redirected firmware state directory"
+        );
+    }
+    path.push(identity(&json!(id)));
     fs::create_dir(&path).context("Another firmware operation is active; inspect the lock before recovering an interrupted operation")?;
     Ok(Guard(path))
 }
@@ -50,6 +57,9 @@ fn source(c: &Catalog, t: &J) -> Result<J> {
     )
 }
 pub fn build(c: &Catalog, t: &J) -> Result<Vec<J>> {
+    build_with_toolchain(c, t, None)
+}
+pub(crate) fn build_with_toolchain(c: &Catalog, t: &J, preflight: Option<&J>) -> Result<Vec<J>> {
     let tid = s(&t["id"])?;
     let _guard = guard(&c.root, tid)?;
     let cases = selection(t)?;
@@ -69,8 +79,11 @@ pub fn build(c: &Catalog, t: &J) -> Result<Vec<J>> {
         .map(|(ex, variant)| source(c, &c.selected(tid, Some(ex), variant.as_deref())?))
         .collect::<Result<Vec<_>>>()?;
     let adapter = platform::adapter(s(&t["platform"])?)?;
-    let tools = adapter.probe(&c.root, t)?;
-    let mut rows = adapter.build(&c.root, t)?;
+    let tools = match preflight {
+        Some(locked) => locked.clone(),
+        None => adapter.probe(&c.root, t)?,
+    };
+    let mut rows = adapter.build_probed(&c.root, t, &tools)?;
     ensure!(
         source(c, t)? == before,
         "Source/lock/CLI changed during build"
@@ -145,13 +158,20 @@ fn choose(
     let selected = t["selected_variant"].as_str().map(str::to_owned);
     Ok((c, t, example, selected))
 }
-fn check(c: &Catalog, t: &J, example: &str, variant: Option<&str>) -> Result<J> {
+pub(crate) fn check(c: &Catalog, t: &J, example: &str, variant: Option<&str>) -> Result<J> {
+    check_support(t)?;
+    check_full(c, t, example, variant)
+}
+fn check_support(t: &J) -> Result<()> {
     if !t["firmware"]["formats"]
         .as_array()
         .is_some_and(|v| v.contains(&json!("bin")))
     {
         return Err(unsupported("Factory BIN is not supported for this Target"));
     }
+    Ok(())
+}
+fn check_full(c: &Catalog, t: &J, example: &str, variant: Option<&str>) -> Result<J> {
     let path = receipt_path(&c.root, s(&t["id"])?, example, variant);
     if !path.exists() {
         return Err(Unavailable(
@@ -195,6 +215,87 @@ fn check(c: &Catalog, t: &J, example: &str, variant: Option<&str>) -> Result<J> 
     );
     Ok(r)
 }
+// Keep the Full receipt check used by Lite capture separate. An installed Lite
+// project may only release the current bound build, never an older Full build
+// or an ad-hoc invocation using an arbitrary package.
+fn current(c: &Catalog, t: &J, ex: &str, variant: Option<&str>) -> Result<J> {
+    check_support(t)?;
+    let root = &c.root;
+    if !root.join("project.yaml").is_file()
+        || read(&root.join("codecraft.lock"))?["resolved_toolchain"]["backend"] != "lite"
+    {
+        return check_full(c, t, ex, variant);
+    }
+    let lock = lite::checked_lock(root)?;
+    ensure!(
+        lock["target"] == t["id"]
+            && lock["example"] == ex
+            && lock.get("variant") == Some(&json!(variant)),
+        "Lite firmware selection changed"
+    );
+    let (package, receipt) = lite::firmware_inputs(root, &lock)?;
+    let adapter = platform::adapter(s(&t["platform"])?)?;
+    let layout =
+        adapter.lite_image_layout(root, t, &c.devices[s(&t["device"])?], &package, &receipt)?;
+    let source = json!({
+        "source_digest": lock["source_digest"],
+        "lock_sha256": receipt["lock_sha256"],
+        "cli": lock["cli"],
+        "attempt": digest(&root.join(".codecraft/build-attempt.json"))?,
+        "lite_receipt_sha256": identity(&receipt),
+        "sdk_manifest_sha256": receipt["manifest_sha256"],
+    });
+    Ok(json!({
+        "schema_version": 2, "kind": "firmware-build", "backend":"lite",
+        "target":t["id"], "example":ex, "variant":variant, "status":"passed",
+        "source":source, "toolchain": lock["resolved_toolchain"], "layout":layout,
+    }))
+}
+
+fn make_plan(c: &Catalog, t: &J, ex: &str, variant: Option<&str>) -> Result<J> {
+    let r = current(c, t, ex, variant)?;
+    let mut p = json!({"schema_version":2,"kind":"firmware-plan","root":c.root,"target":t["id"],"example":ex,"variant":variant,"format":"bin","purpose":"factory","build":r});
+    p["plan_sha256"] = json!(identity(&p));
+    Ok(p)
+}
+
+// Resolve existing ancestors before creating any directories. A plan written
+// into a project's source tree would immediately invalidate its own lock.
+fn destination(root: Option<&Path>, out: &Path) -> Result<PathBuf> {
+    let out = std::env::current_dir()?.join(out);
+    ensure!(
+        !out.try_exists()? && !out.is_symlink(),
+        "Output must be new"
+    );
+    let parent = out.parent().context("Missing firmware output parent")?;
+    let base = parent
+        .ancestors()
+        .find(|p| p.exists())
+        .context("Missing output ancestor")?;
+    let suffix = parent.strip_prefix(base)?;
+    ensure!(
+        suffix
+            .components()
+            .all(|p| matches!(p, std::path::Component::Normal(_))),
+        "Noncanonical firmware output"
+    );
+    let parent = base.canonicalize()?.join(suffix);
+    if let Some(root) = root {
+        let state = root.join(".codecraft");
+        ensure!(
+            (!out.starts_with(root) || out.starts_with(&state))
+                && (!parent.starts_with(root) || parent.starts_with(&state)),
+            "Firmware outputs inside a project belong under .codecraft"
+        );
+    }
+    fs::create_dir_all(&parent)?;
+    ensure!(
+        parent.canonicalize()? == parent,
+        "Redirected firmware output"
+    );
+    Ok(parent.join(out.file_name().context("Missing firmware output name")?))
+}
+
 pub fn plan(
     root: &Path,
     tid: Option<&str>,
@@ -203,20 +304,20 @@ pub fn plan(
     out: &Path,
 ) -> Result<J> {
     let (c, t, ex, v) = choose(root, tid, ex, variant)?;
-    let r = check(&c, &t, &ex, v.as_deref())?;
-    let mut p = json!({"schema_version":2,"kind":"firmware-plan","root":c.root,"target":t["id"],"example":ex,"variant":v,"format":"bin","purpose":"factory","build":r});
-    p["plan_sha256"] = json!(identity(&p));
-    if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    use std::io::Write;
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(out)?;
-    f.write_all((serde_json::to_string_pretty(&p)? + "\n").as_bytes())?;
+    let _guard = guard(&c.root, s(&t["id"])?)?;
+    let p = make_plan(&c, &t, &ex, v.as_deref())?;
+    let project = c
+        .root
+        .join("project.yaml")
+        .is_file()
+        .then_some(c.root.as_path());
+    let out = destination(project, out)?;
+    let staged = tempfile::NamedTempFile::new_in(out.parent().unwrap())?;
+    write(staged.path(), &p)?;
+    staged.persist_noclobber(out)?;
     Ok(json!({"status":"passed","plan":p,"device_verification":"not_run"}))
 }
+
 pub fn merge(plan: &Path, out: &Path) -> Result<J> {
     let p = read(plan)?;
     let mut content = p.clone();
@@ -235,52 +336,125 @@ pub fn merge(plan: &Path, out: &Path) -> Result<J> {
         p["variant"].as_str(),
     )?;
     let _guard = guard(&c.root, s(&t["id"])?)?;
-    let receipt = check(&c, &t, &ex, v.as_deref())?;
-    ensure!(receipt == p["build"], "Build changed after planning");
-    let out = if out.is_absolute() {
-        out.to_owned()
-    } else {
-        std::env::current_dir()?.join(out)
-    };
-    ensure!(!out.exists() && !out.is_symlink(), "Output must be new");
     ensure!(
-        !out.starts_with(&c.root) || out.starts_with(c.root.join(".codecraft")),
-        "Firmware outputs inside a project belong under .codecraft"
+        make_plan(&c, &t, &ex, v.as_deref())? == p,
+        "Build changed after planning"
     );
-    fs::create_dir_all(out.parent().unwrap())?;
-    let parent = out.parent().unwrap().canonicalize()?;
-    ensure!(
-        !parent.starts_with(&c.root) || parent.starts_with(c.root.join(".codecraft")),
-        "Firmware outputs inside a project belong under .codecraft"
-    );
-    fs::create_dir(&out)?;
-    let result = (|| -> Result<J> {
-        let adapter = platform::adapter(s(&t["platform"])?)?;
-        let mut manifest = adapter.image_merge(&c.root, &receipt["layout"], &out)?;
-        manifest["schema_version"] = json!(2);
-        manifest["kind"] = json!("firmware-release");
-        manifest["layout"] = receipt["layout"].clone();
-        manifest["target"] = t["id"].clone();
-        manifest["format"] = json!("bin");
-        manifest["purpose"] = json!("factory");
-        manifest["source"] = receipt["source"].clone();
-        manifest["plan_sha256"] = p["plan_sha256"].clone();
-        manifest["device_verification"] = json!("not_run");
-        ensure!(
-            check(&c, &t, &ex, v.as_deref())? == receipt,
-            "Build changed during merge"
-        );
-        write(&out.join("manifest.json"), &manifest)?;
-        adapter.image_verify(&out, &manifest)?;
-        Ok(
-            json!({"status":"passed","path":out,"manifest":manifest,"device_verification":"not_run"}),
-        )
-    })();
-    if result.is_err() {
-        fs::remove_dir_all(&out)?;
-    }
-    result
+    publish(&c, &t, &p, out)
 }
+
+/// Finish exactly the application build returned by project::build. Hold one
+/// guard across planning, merging and verification, with no public pending plan.
+pub fn factory(root: &Path, out: &Path, build: &J) -> Result<J> {
+    let (c, t, ex, v) = choose(root, None, None, None)?;
+    let _guard = guard(&c.root, s(&t["id"])?)?;
+    let p = make_plan(&c, &t, &ex, v.as_deref())?;
+    let receipt = &p["build"];
+    ensure!(
+        build["ok"] == true
+            && build["target"] == t["id"]
+            && build["resolved_toolchain"] == receipt["toolchain"]
+            && arr(&build["results"])?.len() == 1
+            && build["results"][0]["status"] == "passed",
+        "Expected a successful matching application build"
+    );
+    let matches = if receipt["backend"] == "lite" {
+        build["backend"] == "lite"
+            && receipt["source"]["lite_receipt_sha256"] == identity(&build["results"][0])
+    } else {
+        read(&c.root.join(".codecraft/build-receipt.json"))? == *build
+    };
+    ensure!(
+        matches,
+        "Application build changed before firmware planning"
+    );
+    publish(&c, &t, &p, out)
+}
+
+fn publish(c: &Catalog, t: &J, p: &J, out: &Path) -> Result<J> {
+    let receipt = &p["build"];
+    let out = destination(Some(&c.root), out)?;
+    // Never expose incomplete releases or recursively remove a directory
+    // another process may have populated during a failed publication.
+    let stage = tempfile::tempdir_in(out.parent().unwrap())?;
+    let adapter = platform::adapter(s(&t["platform"])?)?;
+    let mut manifest = adapter.image_merge(&c.root, &receipt["layout"], stage.path())?;
+    manifest["schema_version"] = json!(2);
+    manifest["kind"] = json!("firmware-release");
+    manifest["layout"] = receipt["layout"].clone();
+    manifest["target"] = t["id"].clone();
+    manifest["format"] = json!("bin");
+    manifest["purpose"] = json!("factory");
+    manifest["source"] = receipt["source"].clone();
+    manifest["plan_sha256"] = p["plan_sha256"].clone();
+    manifest["device_verification"] = json!("not_run");
+    if receipt["backend"] == "lite" {
+        manifest["backend"] = json!("lite");
+        manifest["example"] = p["example"].clone();
+        manifest["variant"] = p["variant"].clone();
+        manifest["manifest_sha256"] = json!(identity(&manifest));
+        verify_lite_binding(c, &manifest)?;
+    }
+    write(&stage.path().join("manifest.json"), &manifest)?;
+    adapter.image_verify(stage.path(), &manifest)?;
+    ensure!(
+        current(c, t, s(&p["example"])?, p["variant"].as_str())? == *receipt,
+        "Build changed during merge"
+    );
+    tempfile::TempPath::try_from_path(stage.path())?.persist_noclobber(&out)?;
+    Ok(
+        json!({"status":"passed","path":out,"sha256":manifest["image"]["sha256"],"manifest":manifest,"device_verification":"not_run"}),
+    )
+}
+
+// This digest detects accidental metadata drift, not authenticity. The native
+// verifier independently checks each image, region and partition.
+fn verify_lite_binding(c: &Catalog, manifest: &J) -> Result<()> {
+    let mut content = manifest.clone();
+    let checksum = content
+        .as_object_mut()
+        .context("Invalid firmware manifest")?
+        .remove("manifest_sha256")
+        .context("Missing Lite release checksum")?;
+    ensure!(
+        checksum == identity(&content),
+        "Lite release checksum mismatch"
+    );
+    let tools = &manifest["layout"]["tools"];
+    let source = &manifest["source"];
+    let target = c.selected(
+        s(&manifest["target"])?,
+        Some(s(&manifest["example"])?),
+        manifest["variant"].as_str(),
+    )?;
+    ensure!(
+        manifest["backend"] == "lite"
+            && tools["backend"] == "lite"
+            && manifest.get("variant") == Some(&target["selected_variant"])
+            && manifest["format"] == "bin"
+            && manifest["purpose"] == "factory"
+            && manifest["device_verification"] == "not_run"
+            && source["sdk_manifest_sha256"] == tools["manifest_sha256"],
+        "Lite release profile mismatch"
+    );
+    for pin in [
+        &source["sdk_manifest_sha256"],
+        &source["lite_receipt_sha256"],
+        &source["source_digest"],
+        &source["lock_sha256"],
+        &source["cli"]["sha256"],
+        &source["attempt"],
+        &manifest["plan_sha256"],
+    ] {
+        ensure!(
+            pin.as_str()
+                .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Invalid Lite firmware provenance"
+        );
+    }
+    Ok(())
+}
+
 pub fn verify(root: &Path, bundle: &Path) -> Result<J> {
     let bundle = bundle.canonicalize()?;
     let manifest = read(&bundle.join("manifest.json"))?;
@@ -290,6 +464,12 @@ pub fn verify(root: &Path, bundle: &Path) -> Result<J> {
     );
     let c = Catalog::load(root)?;
     let t = c.target(s(&manifest["target"])?)?;
+    if manifest.get("backend").is_some()
+        || manifest["layout"]["tools"]["backend"] == "lite"
+        || manifest["source"].get("lite_receipt_sha256").is_some()
+    {
+        verify_lite_binding(&c, &manifest)?;
+    }
     platform::adapter(s(&t["platform"])?)?.image_verify(&bundle, &manifest)?;
     Ok(
         json!({"status":"passed","path":bundle,"sha256":manifest["image"]["sha256"],"scope":"offline-integrity-and-layout","device_verification":"not_run"}),

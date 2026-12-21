@@ -1,0 +1,29 @@
+name: Native Lite preview ZIPs
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        type: choice
+        options: [both, linux, windows]
+        default: both
+  push:
+    branches: [codex/lite-integration]
+    paths:
+      - '.github/workflows/lite-preview.yml'
+      - '.github/workflows/lite-native.yml'
+      - '.github/actions/lite-sdk/**'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: inputs.host != 'windows' && !contains(github.event.head_commit.message, '[windows-only]')
+    uses: ./.github/workflows/lite-native.yml
+    with:
+      os: ubuntu-22.04
+  windows:
+    if: inputs.host != 'linux' && !contains(github.event.head_commit.message, '[linux-only]')
+    uses: ./.github/workflows/lite-native.yml
+    with:
+      os: windows-2022
