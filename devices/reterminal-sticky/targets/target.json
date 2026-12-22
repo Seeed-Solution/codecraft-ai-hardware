@@ -42,7 +42,7 @@
   ],
   "firmware": {
     "config_transport": "uart-console",
-    "flash_baud_rate": 115200,
+    "flash_baud_rate": 460800,
     "formats": [
       "bin"
     ],
