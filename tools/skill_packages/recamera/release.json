@@ -83,7 +83,7 @@
     "references/model-conversion-requirements.txt": "4cd5776c10f1aed6fffa39efca86c364d9f1f591f2249f17718401254cf1dd8d",
     "references/model-conversion.md": "3b0d0b939eb4aae5ed1a1a24ba0f68e36ebc7ae852d73ef879cb3ce822ac5116",
     "references/provenance.md": "85b4d70a14a228288da26e2b08fb2ddbe142e59e319a07783c6c6db81efddb16",
-    "references/recording.md": "dd5d919c55a6584dbf491f10574c47934c0a6ef071dd45e0c38deb7b12c0525f",
+    "references/recording.md": "a5ab0bf9c93d50ad433e3cb99d2a84af57c6841e4f0f04205703197f3904b3f9",
     "references/result-overlay.md": "3d78e7765106d48481587848e8cb3c7948b6d58eb16efea37f7ad9da05fca428",
     "references/runtime-validation.md": "02926b404df903a306c8437ff0e8b59c4a12bb67ef6d8cb24aa6abf425479b06",
     "references/sdk-contracts.md": "a6def631d0f38c00b3ec5e7199fa89734681c5ba25bdc01a718d735352fc6adc",
@@ -115,5 +115,5 @@
     "path": "linux/recamera/recamera-pro-skills",
     "repository": "https://github.com/zhousizhao/codecraft-ai-hardware"
   },
-  "version": "1.1.0"
+  "version": "1.1.1"
 }

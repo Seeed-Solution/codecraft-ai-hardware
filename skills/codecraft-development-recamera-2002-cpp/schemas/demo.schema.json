@@ -111,8 +111,7 @@
               "step": {"type": "number"},
               "default": {},
               "enum": {"type": "array"},
-              "label": {"type": "string"},
-              "apply": {"enum": ["device", "host"]}
+              "label": {"type": "string"}
             }
           }
         }

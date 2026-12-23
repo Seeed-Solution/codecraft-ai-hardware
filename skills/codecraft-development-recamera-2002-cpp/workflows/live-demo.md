@@ -68,6 +68,15 @@ in [tools/sdk.md](../references/tools/sdk.md) and `templates/live/LIVE.md`:
 - lane markings → `send_annotations_json` (polylines);
 - evidence snapshots → JPEG channel → `send_snapshot`.
 
+Parameters are declared, not inferred: call
+`recamera_live::params().declare("confidence")` for every built-in knob the
+pipeline reads, and `declare("name", ParamSpec::...)` for custom ones, before
+`start()`. Mirror the same keys in `demo.json`'s `live.params` (labels/ranges).
+A manifest key without a `declare()` is dropped by the device and reported; a
+declared key the pipeline never reads is caught by `validate_demo.py`. Do not
+declare controls you have not wired up — the point of the declaration is that a
+visible slider always changes something.
+
 Do not set `live.implemented` to `true` unless you actually replaced it.
 
 ### 3. Offline chain
@@ -176,4 +185,6 @@ Forbidden:
 | `degraded` + install failed | Check the `deploy_demo` output; disk/permissions/artifact architecture |
 | Service healthy but no video | The demo is not sending H.264; check whether `src/main.cpp` still has the placeholder loop |
 | Video but no boxes/lines | `meta`/`annotations` not sent; or the `preprocess`/coordinate space is wrong |
+| A parameter says "Applied" but nothing changes | It is not declared/read by the demo: `validate_demo.py` warns; add `Params::declare("<key>")` and read it, or remove it from `live.params` |
+| "Applied" never appears (Failed instead) | The device answered `ok=0`: the key is not declared in the running binary (re-copy the transport and re-deploy), or the value is out of the declared range |
 | `placeholder` | `live.implemented` not set to true, or the camera pipeline not wired |

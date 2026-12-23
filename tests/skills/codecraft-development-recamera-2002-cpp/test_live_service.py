@@ -483,3 +483,129 @@ def test_pipeline_gate_uses_device_age():
     bad = state.snapshot()["pipeline"]
     assert bad["ok"] is False
     assert any(c["name"] == "result_age_ms" and not c["ok"] for c in bad["checks"])
+
+
+def test_hello_device_declared_schema_is_authoritative():
+    """A device that sends params_declared=true defines the control set; the
+    manifest only contributes labels and keys it does not declare are dropped
+    (and reported), never rendered as inert controls."""
+    state = serve_demo.LiveState(
+        manifest_schema={
+            "confidence": {"type": "number", "label": "Confidence"},
+            "lane_thr": {"type": "number", "label": "Lane"},
+        },
+        param_schema={
+            "confidence": {"type": "number", "label": "Confidence"},
+            "lane_thr": {"type": "number", "label": "Lane"},
+        },
+        manifest_authoritative=True,
+    )
+    state.update_hello({
+        "params_declared": True,
+        "params_schema": {
+            "confidence": {"type": "number", "min": 0.05, "max": 0.95, "default": 0.6},
+            "show_boxes": {"type": "boolean", "default": True},
+        },
+    })
+    assert set(state.param_schema) == {"confidence", "show_boxes"}
+    assert state.param_schema["confidence"]["label"] == "Confidence"
+    assert state.dropped_manifest_keys == ["lane_thr"]
+    assert state.hidden_device_keys == []
+    assert state.snapshot()["params_source"] == "device"
+
+
+def test_hello_manifest_authoritative_hides_device_only_keys():
+    """Legacy device binary (no params_declared): the manifest decides which
+    controls exist and device-only keys are hidden and listed."""
+    state = serve_demo.LiveState(
+        manifest_schema={"confidence": {"type": "number"}},
+        param_schema={"confidence": {"type": "number"}},
+        manifest_authoritative=True,
+    )
+    state.update_hello({"params_schema": {
+        "confidence": {"type": "number"},
+        "nms": {"type": "number"},
+        "show_boxes": {"type": "boolean"},
+    }})
+    assert set(state.param_schema) == {"confidence"}
+    assert state.hidden_device_keys == ["nms", "show_boxes"]
+    assert state.dropped_manifest_keys == []
+    assert state.snapshot()["params_source"] == "manifest"
+
+
+def test_hello_without_any_declaration_mirrors_device():
+    state = serve_demo.LiveState()
+    state.update_hello({"params_schema": {
+        "confidence": {"type": "number"},
+        "nms": {"type": "number"},
+    }})
+    assert set(state.param_schema) == {"confidence", "nms"}
+    assert state.hidden_device_keys == []
+    assert state.dropped_manifest_keys == []
+
+
+def test_post_undeclared_key_rejected_after_device_declaration(service):
+    now = int(time.time() * 1000)
+    hello = {
+        "v": 1, "demo": "live_test",
+        "video": {"codec": "h264", "width": 1920, "height": 1080, "fps": 30},
+        "model": {"width": 640, "height": 640, "preprocess": "stretch"},
+        "params_declared": True,
+        "params_schema": {"confidence": {"type": "number", "min": 0.05,
+                                         "max": 0.95, "default": 0.6}},
+        "params": {"confidence": 0.6}, "labels": ["person"],
+    }
+    service.send(live.fragment(live.HELLO, live.encode_json(hello), seq=1, ts_ms=now))
+    deadline = time.time() + 3
+    state: dict = {}
+    while time.time() < deadline:
+        state = http_json(service.http_port, "/api/state")[1]
+        if state.get("hello"):
+            break
+        time.sleep(0.05)
+    assert set(state["param_schema"]) == {"confidence"}
+    status, body = http_post(service.http_port, "/api/params", {"params": {"lane_thr": 0.5}})
+    assert status == 400
+    assert any("unknown parameter" in item for item in body["details"])
+
+
+def test_hello_device_declared_empty_clears_manifest():
+    """A declaring device that declares nothing must clear the panel; an empty
+    schema is authoritative, not "no information yet"."""
+    state = serve_demo.LiveState(
+        manifest_schema={"confidence": {"type": "number"}},
+        param_schema={"confidence": {"type": "number"}},
+        manifest_authoritative=True,
+    )
+    state.update_hello({"params_declared": True, "params_schema": {}})
+    assert state.param_schema == {}
+    assert state.dropped_manifest_keys == ["confidence"]
+    assert state.snapshot()["params_source"] == "device"
+
+
+def test_session_records_effective_schema(tmp_path):
+    rec = serve_demo.SessionRecorder(tmp_path / "session", demo_name="x")
+    rec.set_schema({"confidence": {"type": "number"}}, [], ["lane_thr"])
+    path = rec.close(ok=True)
+    data = json.loads((path / "session.json").read_text(encoding="utf-8"))
+    assert data["params"]["schema"] == {"confidence": {"type": "number"}}
+    assert data["params"]["hidden_device_keys"] == []
+    assert data["params"]["dropped_manifest_keys"] == ["lane_thr"]
+
+
+def test_validate_params_string_and_name_limits():
+    schema = {"note": {"type": "string"}, "mode": {"type": "enum", "enum": ["a", "b"]}}
+    assert serve_demo.validate_params({"note": "ok"}, schema) == []
+    assert serve_demo.validate_params({"note": "x" * 257}, schema)
+    assert serve_demo.validate_params({"note": "行" * 86}, schema)  # 258 UTF-8 bytes
+    assert serve_demo.validate_params({"mode": "c"}, schema)
+    assert serve_demo.validate_params({"Bad Key": 1}, schema)
+
+
+def test_control_line_length_guard():
+    """A line the device would truncate must fail loudly on the host instead of
+    letting the prefix get ACKed."""
+    client = serve_demo.ControlClient("127.0.0.1", 9)
+    result = client.send({"note": "x" * 3000})
+    assert result["ok"] is False
+    assert "too long" in result["detail"]

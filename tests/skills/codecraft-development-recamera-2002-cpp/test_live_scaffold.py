@@ -21,8 +21,17 @@ def test_live_scaffold_manifest(tmp_path):
     assert manifest["live"]["video"]["width"] == 1920
     assert manifest["live"]["video"]["fps"] == 30
     assert manifest["live"]["model"]["input_width"] == 640
-    assert manifest["live"]["params"]["lane_thr"]["label"] == "Lane confidence"
-    assert manifest["live"]["params"]["show_lanes"]["type"] == "boolean"
+    # The scaffold only advertises the parameters its skeleton declares; the
+    # lane/ROI knobs belong to demos that actually implement lane detection.
+    assert set(manifest["live"]["params"]) == {"confidence", "nms", "max_det"}
+    assert manifest["live"]["params"]["confidence"]["label"] == "Confidence"
+    assert "lane_thr" not in manifest["live"]["params"]
+    main_cpp = (demo / "src" / "main.cpp").read_text(encoding="utf-8")
+    for key in ("confidence", "nms", "max_det"):
+        assert f'declare("{key}")' in main_cpp
+    live_udp = (demo / "src" / "live_udp.cpp").read_text(encoding="utf-8")
+    assert "params_declared" in live_udp
+    assert "declared_spec(key, &spec)" in live_udp
     assert manifest["build"]["sources"] == ["main.cpp", "live_udp.cpp"]
     assert "-lpthread" in manifest["build"]["ldflags"]
     assert "-latomic" in manifest["build"]["ldflags"]

@@ -9,6 +9,7 @@ immutable import evidence is `docs/recamera-2002-cpp-skill-import.json`.
 
 - Repository: [Seeed-Projects/recamera-2002-cpp-dev](https://github.com/Seeed-Projects/recamera-2002-cpp-dev)
 - Imported commit: `e2f98765fa94fa68ffb5406337bbb88d788c0455`
+- Upstream release applied: v1.1.0 (`882fcd81bd872b5146849f31bd2debb3b0f8636d`)
 - Source path: repository root (`SKILL.md` at the root)
 - License: Apache License 2.0 (see `LICENSE`)
 

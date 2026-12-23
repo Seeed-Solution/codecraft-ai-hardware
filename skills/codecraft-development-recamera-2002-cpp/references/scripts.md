@@ -38,8 +38,10 @@ python3 scripts/new_demo.py --name <name> --kind cpp|cmake|script|prebuilt --tas
 
 Generates the workspace from `templates/` and automatically runs `validate_demo.py --mode demo`.
 `--live udp` additionally overlays `templates/live/` (H.264 + detection UDP sender, parameter
-listener, host smoke test) and only supports `cpp` / `cmake`. The generated `live.implemented=false`;
-set it to `true` only after wiring up a real camera/detection pipeline.
+listener, host smoke test) and only supports `cpp` / `cmake`. The generated manifest seeds only the
+generic detection knobs (`confidence`, `nms`, `max_det`) and the skeleton declares exactly those;
+add a parameter to both `live.params` and a `Params::declare()` call to expose another control.
+The generated `live.implemented=false`; set it to `true` only after wiring up a real camera/detection pipeline.
 See [tools/scaffold.md](tools/scaffold.md) and [tools/serve.md](tools/serve.md).
 
 ## fetch_models.py
@@ -108,6 +110,9 @@ python3 scripts/validate_demo.py --demo-dir ~/reCamera_demo/<demo> --mode delive
 ```
 
 Checks: manifest fields, existence of source/model/extra files, model SHA-256, evaluation task and thresholds, shell metacharacters in run args, env keys, service-control allowlist, secret patterns, artifact architecture (if built).
+For `live` demos it also cross-checks `live.params` against the demo's own sources and warns when a
+manifest key is never declared with `Params::declare("...")` (it would be dropped by the device) or is
+declared but never read (the slider reports success without effect). Warnings only.
 
 ## build_demo.py
 
@@ -196,7 +201,15 @@ python3 scripts/serve_demo.py --bind 0.0.0.0 --token secret \
 
 Defaults: HTTP `127.0.0.1:8090`, UDP `0.0.0.0:5000`, control `5001`.
 `--demo-dir` supplies the `live.params` controls and the deployment workspace; only with `--allow-actions`
-may the UI call `deploy_demo.py` (which needs `ssh` on PATH). `--ui-dir` can override the static UI
+may the UI call `deploy_demo.py` (which needs `ssh` on PATH).
+
+Control-set rules: a device that sends `params_declared: true` (the current C++ template) defines the
+controls — the manifest only contributes labels, and manifest keys the device did not declare are
+dropped (`dropped_manifest_keys` in `/api/state`, with a log line). An older binary without the flag
+uses the manifest's `live.params` and hides/reporting device-only keys (`hidden_device_keys`); with
+neither, the UI mirrors the device schema. `POST /api/params` validates against the effective schema,
+so an undeclared key gets `400 unknown parameter` instead of being forwarded.
+`--ui-dir` can override the static UI
 (useful when debugging the UI). The `pipeline` block in `/api/state` reports `result_age_ms` / `detect_fps` / `video_fps`
 over the last 10 s and judges `ok` against `live.perf`.
 Sessions are written to `<demo-dir>/eval/live/<timestamp>/`; convert them into

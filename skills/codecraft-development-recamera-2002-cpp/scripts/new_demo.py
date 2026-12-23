@@ -164,6 +164,11 @@ def apply_live_manifest(target: Path) -> None:
             "pad_x": 0,
             "pad_y": 0,
         },
+        # Only the generic detection knobs. Everything else (lane/ROI,
+        # overlay toggles, demo-specific extras) must be declared by the demo
+        # with Params::declare() and mirrored here; the host UI renders only
+        # the intersection, so seeding unusable controls here would bring the
+        # inert-slider problem back.
         "params": {
             "confidence": {
                 "type": "number", "min": 0.05, "max": 0.95, "step": 0.05,
@@ -177,29 +182,6 @@ def apply_live_manifest(target: Path) -> None:
                 "type": "integer", "min": 1, "max": 100, "step": 1,
                 "default": 20, "label": "Max detections",
             },
-            "lane_thr": {
-                "type": "number", "min": 0.05, "max": 0.95, "step": 0.05,
-                "default": 0.55, "label": "Lane confidence",
-            },
-            "roi_top": {
-                "type": "number", "min": 0.0, "max": 0.9, "step": 0.05,
-                "default": 0.45, "label": "ROI top edge",
-            },
-            "min_lane_px": {
-                "type": "integer", "min": 20, "max": 1080, "step": 10,
-                "default": 150, "label": "Min lane length",
-            },
-            "lane_ema": {
-                "type": "number", "min": 0.0, "max": 0.95, "step": 0.05,
-                "default": 0.60, "label": "Smoothing factor",
-            },
-            "max_lane_pts": {
-                "type": "integer", "min": 10, "max": 80, "step": 10,
-                "default": 40, "label": "Lane points",
-            },
-            "show_roi": {"type": "boolean", "default": True, "label": "Overlay ROI"},
-            "show_lanes": {"type": "boolean", "default": True, "label": "Show lanes"},
-            "show_boxes": {"type": "boolean", "default": True, "label": "Show detection boxes"},
         },
     }
     inputs = manifest.setdefault("inputs", {})

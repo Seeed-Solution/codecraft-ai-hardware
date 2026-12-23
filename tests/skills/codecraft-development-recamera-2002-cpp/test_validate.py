@@ -104,3 +104,71 @@ def test_elf_rejects_x86(tmp_path):
     result = ValidationResult()
     assert not validate_elf_riscv(path, result, "test")
     assert any("e_machine" in error for error in result.errors)
+
+def _live_manifest(base_manifest, params):
+    import copy
+    manifest = copy.deepcopy(base_manifest)
+    manifest["live"] = {
+        "transport": "udp",
+        "implemented": False,
+        "video": {"codec": "h264", "width": 1920, "height": 1080, "fps": 30},
+        "params": params,
+    }
+    return manifest
+
+
+def test_live_params_key_not_declared_warns(make_demo, contracts, base_manifest):
+    manifest = _live_manifest(base_manifest, {"lane_thr": {"type": "number", "default": 0.55}})
+    demo = make_demo(manifest=manifest, source="int main(void){return 0;}\n")
+    result = validate_manifest(manifest, demo, contracts)
+    assert result.ok
+    assert any("lane_thr" in warning and "not declared" in warning
+               for warning in result.warnings)
+
+
+def test_live_params_declared_but_unread_warns(make_demo, contracts, base_manifest):
+    manifest = _live_manifest(base_manifest, {"lane_thr": {"type": "number", "default": 0.55}})
+    demo = make_demo(
+        manifest=manifest,
+        source='int main(void){recamera_live::params().declare("lane_thr"); return 0;}\n',
+    )
+    result = validate_manifest(manifest, demo, contracts)
+    assert result.ok
+    assert any("lane_thr" in warning and "never read" in warning
+               for warning in result.warnings)
+
+
+def test_live_params_declared_and_read_is_clean(make_demo, contracts, base_manifest):
+    manifest = _live_manifest(base_manifest, {"lane_thr": {"type": "number", "default": 0.55}})
+    demo = make_demo(
+        manifest=manifest,
+        source=('int main(void){ recamera_live::params().declare("lane_thr"); '
+                'return static_cast<int>(recamera_live::params().lane_thr.load()); }\n'),
+    )
+    result = validate_manifest(manifest, demo, contracts)
+    assert not [w for w in result.warnings if "lane_thr" in w]
+
+
+def test_vendored_transport_does_not_mask_undeclared_keys(make_demo, contracts, base_manifest):
+    manifest = _live_manifest(base_manifest, {"lane_thr": {"type": "number", "default": 0.55}})
+    demo = make_demo(
+        manifest=manifest,
+        source="int main(void){return 0;}\n",
+        extra={"src/live_udp.cpp": "// lane_thr lane_thr\n"},
+    )
+    result = validate_manifest(manifest, demo, contracts)
+    assert any("lane_thr" in warning and "not declared" in warning
+               for warning in result.warnings)
+
+
+def test_live_implemented_without_params_warns(make_demo, contracts, base_manifest):
+    import copy
+    manifest = copy.deepcopy(base_manifest)
+    manifest["live"] = {
+        "transport": "udp",
+        "implemented": True,
+        "video": {"codec": "h264", "width": 1920, "height": 1080, "fps": 30},
+    }
+    demo = make_demo(manifest=manifest)
+    result = validate_manifest(manifest, demo, contracts, mode="deliver")
+    assert any("live.params is empty" in warning for warning in result.warnings)

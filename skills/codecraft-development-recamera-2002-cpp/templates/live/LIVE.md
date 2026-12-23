@@ -149,12 +149,25 @@ Key points:
 
 ## Parameters
 
+**The demo declares what it reads.** Only declared keys appear as controls in the
+host UI and only they are accepted by the control plane; a SET for an undeclared
+key is answered with `ok=0` and the UI shows the change as failed. Declare before
+`start()` so the first HELLO already carries the exact set:
+
+```cpp
+auto& p = recamera_live::params();
+p.declare("confidence");            // built-in spec
+p.declare("show_boxes");
+p.declare("fall_drop", recamera_live::ParamSpec::number(0.05, 0.6, 0.05, "0.2", "Hip drop"));
+```
+
+Built-in keys (declare the ones your demo actually consumes):
+
 | Parameter | Range | Default | Description |
 |---|---|---|---|
 | `confidence` | 0.05–0.95 | 0.60 | detection threshold |
 | `nms` | 0.05–0.95 | 0.45 | NMS IoU |
-| `max_det` | 1–1000 | 20 | maximum detection count |
-| `force_idr` | 0/1 | — | request a keyframe |
+| `max_det` | 1–100 | 20 | maximum detection count |
 | `lane_thr` | 0.05–0.95 | 0.55 | lane pixel/segmentation confidence |
 | `roi_top` | 0.0–0.9 | 0.45 | lane ROI upper boundary (frame-normalized y) |
 | `min_lane_px` | 20–1080 | 150 | drop lanes that are too short |
@@ -164,11 +177,20 @@ Key points:
 | `show_lanes` | true/false | true | whether to send lane polylines |
 | `show_boxes` | true/false | true | whether to send detection boxes |
 
-The demo side only needs to read these atomic variables before inference; e.g.
+`force_idr` is transport-internal: always accepted, never advertised, no
+declaration needed.
+
+Read built-in values from the atomics before inference, e.g.
 `detector->setConfig(MA_MODEL_CFG_OPT_THRESHOLD, recamera_live::params().confidence.load())`.
-Extra keys declared in `demo.json` (up to 16 simple identifiers) go into a bounded extras table, read with
-`params().get_number("my_thr", &v)` / `params().get_bool("my_flag", &b)`;
-these keys also appear in the hello/meta `params`, so the UI can restore the last values after a page refresh.
+Custom keys use `get_number("my_thr", &v)`, `get_bool("my_flag", &b)` or
+`get_text("my_label", &s)`; their defaults are seeded when declared.
+
+`demo.json`'s `live.params` is the UI description (label/range/default) and must
+match the declared set: a manifest key the demo does not declare is dropped and
+reported (`dropped_manifest_keys`), and `validate_demo.py` warns for both
+"declared in the manifest but not in the code" and "declared but never read".
+`Config::advertise_all_builtin = true` is a migration escape hatch that restores
+the old "advertise all eleven built-ins" behaviour; leave it off for new demos.
 
 ## Evidence
 
