@@ -175,8 +175,10 @@ JSON over UDP, and the host `serve_demo.py` serves a fixed browser UI - no devic
 | `live.model.input_width` / `input_height` | Inference input size, e.g. 640×640 |
 | `live.model.preprocess` | `stretch` / `letterbox` / `crop`, determines the inverse coordinate transform |
 | `live.model.scale` / `pad_x` / `pad_y` | letterbox/crop parameters |
-| `live.params` | UI control definitions: `type` (number/integer/boolean/string/enum), `min`, `max`, `step`, `default`, `label`, `enum`, `apply` |
-| Custom keys in `live.params` | Known keys (confidence/nms/max_det/force_idr/lane_*, etc.) are handled as strong types by the device; other simple identifiers go into device extras (≤16), read by the demo via `get_number`/`get_bool` |
+| `live.params` | UI control definitions: `type` (number/integer/boolean/string/enum), `min`, `max`, `step`, `default`, `label`, `enum` |
+| Parameter declaration | The demo declares every parameter it reads with `recamera_live::params().declare("name")` (or `declare("name", ParamSpec::...)` for custom keys) before `start()`. Only declared keys are advertised in HELLO and accepted by the control plane; a SET for anything else is answered with `ok=0` / `ignored=<key>`. Built-in keys (confidence/nms/max_det/lane_*/show_*) resolve to a built-in spec when no explicit spec is passed; custom keys need a type and are read with `get_number` / `get_bool` / `get_text` |
+| Schema source | A device that reports `params_declared: true` (the current template) defines the control set; `demo.json` only contributes labels and keys the device did not declare are dropped (reported in `dropped_manifest_keys`). With an older binary the manifest is authoritative; with neither, the UI mirrors the device schema |
+| Unused controls | `validate_demo.py` warns when a `live.params` key is never declared in the demo's own sources, or is declared but never read — both produce sliders that move without effect |
 
 Constraints:
 

@@ -75,7 +75,7 @@ and lets `deploy_demo.py` auto-inject `--peer` via the `LIVE_PEER` environment v
 ## Parameters
 
 ```text
---demo-dir DIR        demo.json's live.params decides the UI controls; also the workspace for actions
+--demo-dir DIR        demo.json live.params (labels/ranges) and the workspace for actions
 --device-host IP      target device for parameter control and deploy actions
 --bind ADDR           HTTP bind address, default 127.0.0.1
 --http-port N         default 8090
@@ -98,7 +98,7 @@ and lets `deploy_demo.py` auto-inject `--peer` via the `LIVE_PEER` environment v
 | `/` | GET | Fixed UI |
 | `/api/health` | GET | health check (no token needed) |
 | `/api/state` | GET | snapshot of device, video, parameters, logs |
-| `/api/params` | GET/POST | read/push parameters (validated against `live.params`) |
+| `/api/params` | GET/POST | read/push parameters (POST validated against the effective schema: the device declaration, else `live.params`) |
 | `/api/events` | GET | SSE: `state` / `meta` / `hello` / `log` / `params` / `action` |
 | `/api/video` | GET | chunked binary: `[u32 len][u64 ts][Annex-B]` |
 | `/api/actions` | POST | `{"action":"install|start|stop|restart|verify|collect|capture"}` |
@@ -148,16 +148,19 @@ RCC1 ACK seq=12 ok=1 applied=confidence,nms
 ```
 
 `force_idr=1` requests a keyframe; the demo consumes it via
-`recamera_live::force_keyframe_requested()`.
+`recamera_live::force_keyframe_requested()`. It is transport-internal: always accepted,
+never advertised, no declaration needed.
 
-Common parameters: `confidence`, `nms`, `max_det`, `force_idr`; lane demos can also use
-`lane_thr` (0.05–0.95), `roi_top` (0.0–0.9), `min_lane_px` (20–1080),
-`lane_ema` (0.0–0.95), `max_lane_pts` (10–80), `show_roi`,
-`show_lanes`, `show_boxes`. UI controls are generated automatically from `demo.json`'s `live.params`,
-and the demo reads them from `recamera_live::params()`; custom keys declared in `demo.json`
-also enter the device's bounded extras table (≤16), read with `params().get_number("key", &v)` /
-`params().get_bool("key", &b)`. Known keys (confidence/nms/max_det/
-force_idr/lane_* etc.) still use strongly-typed atomics.
+**Only declared parameters exist.** The demo calls
+`recamera_live::params().declare("confidence")` (built-in spec) or
+`declare("fall_drop", ParamSpec::number(0.05, 0.6, 0.05, "0.2", "Hip drop"))` before
+`start()`; HELLO then advertises exactly that set (`params_declared: true`) and a SET for
+anything else is answered `ok=0 ignored=<key>`. Values are percent-encoded on the wire so
+spaces and non-ASCII survive; the device decodes them before applying.
+Custom keys are read with `get_number("key", &v)` / `get_bool("key", &b)` /
+`get_text("key", &s)`; built-in keys keep their strongly-typed atomics.
+`serve_demo.py` renders only what the device declares (manifest keys the demo did not
+declare are dropped and reported), so a control that appears is a control the demo reads.
 
 ## Performance gate: result age and update rate
 

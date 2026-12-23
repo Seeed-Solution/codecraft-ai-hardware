@@ -38,6 +38,12 @@ struct Config {
 
     std::vector<std::string> labels;
 
+    /* Migration escape hatch: advertise and accept every built-in parameter
+     * even when the demo did not call Params::declare() for it. Leave false:
+     * the declaration list is the UI contract, and only declared keys should
+     * show up as controls. */
+    bool advertise_all_builtin = false;
+
     int hello_interval_ms = 10000;
     int stats_interval_ms = 2000;
 };

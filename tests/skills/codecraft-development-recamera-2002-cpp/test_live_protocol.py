@@ -143,3 +143,15 @@ def test_transform_point_matches_box_center():
         )
         assert point["x"] == pytest.approx(box["cx"])
         assert point["y"] == pytest.approx(box["cy"])
+
+
+def test_format_control_percent_encodes_values():
+    """Raw spaces/non-ASCII used to truncate or mangle while the device still
+    reported success; the value must survive the whitespace-separated line."""
+    text = live.format_control("SET", 3, {"note": "hello world", "label": "行人"}).decode("ascii")
+    assert "note=hello%20world" in text
+    assert "label=%E8%A1%8C%E4%BA%BA" in text
+    assert text.endswith("\n")
+    token = [part for part in text.split() if part.startswith("note=")][0]
+    assert token == "note=hello%20world"
+    assert "flag=1" in live.format_control("SET", 1, {"flag": True}).decode("ascii")

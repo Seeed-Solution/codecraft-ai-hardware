@@ -56,6 +56,7 @@ import struct
 import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable
+from urllib.parse import quote
 
 MAGIC = 0x52435631
 VERSION = 1
@@ -342,9 +343,15 @@ def format_control(command: str, seq: int, params: Iterable[tuple[str, Any]] | d
         items = params.items() if isinstance(params, dict) else params
         for key, value in items:
             if isinstance(value, bool):
-                value = "1" if value else "0"
-            parts.append(f"{key}={value}")
-    return (" ".join(parts) + "\n").encode("ascii", "replace")
+                text = "1" if value else "0"
+            else:
+                text = str(value)
+            # Percent-encode the value: the line is whitespace-separated and
+            # split on the first '=', so a raw space would truncate the value
+            # and non-ASCII would be mangled — while the device still ACKed
+            # success for whatever remained.
+            parts.append(f"{key}={quote(text, safe='-._~')}")
+    return (" ".join(parts) + "\n").encode("ascii")
 
 
 def parse_control(line: bytes | str) -> dict[str, Any]:

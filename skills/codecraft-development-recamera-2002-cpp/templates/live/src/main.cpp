@@ -111,6 +111,22 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    /* Declare the parameters this demo actually reads. Only declared keys get
+     * a control in the host UI and only they are accepted by the control
+     * plane; an undeclared key is answered with ok=0 instead of pretending it
+     * was applied. Keep this list in sync with live.params in demo.json and
+     * delete entries your pipeline does not use. Declare before start() so the
+     * first HELLO already carries the exact set.
+     *
+     * Custom keys carry their own spec, e.g.
+     *   recamera_live::params().declare(
+     *       "fall_drop", recamera_live::ParamSpec::number(0.05, 0.6, 0.05, "0.2",
+     *                                                    "Hip drop"));
+     * and are read back with get_number()/get_bool()/get_text(). */
+    recamera_live::params().declare("confidence");
+    recamera_live::params().declare("nms");
+    recamera_live::params().declare("max_det");
+
     if (!recamera_live::start(config)) {
         std::fprintf(stderr, "live: start failed (peer=%s:%u control=%u)\n",
                      config.host.c_str(), config.video_port, config.control_port);

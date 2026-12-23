@@ -235,6 +235,97 @@ def _validate_evidence(manifest: dict[str, Any], result: ValidationResult) -> No
             result.error(f"evidence.required_stages contains unknown stage: {stage!r}")
 
 
+LIVE_VENDORED_SOURCES = {"live_udp.cpp", "live_udp.h", "live_params.h", "live_camera.hpp"}
+LIVE_SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp"}
+
+
+def _live_sources_text(demo_dir: Path, manifest: dict) -> str:
+    """Concatenate the demo's own C/C++ sources.
+
+    The vendored live transport is excluded: it mentions every built-in key,
+    so leaving it in would make any live.params entry look "read" even when
+    the demo's pipeline never touches it.
+    """
+    build = manifest.get("build") or {}
+    source_dir = demo_dir / str(build.get("source_dir") or "src")
+    paths: list[Path] = []
+    if source_dir.is_dir():
+        paths.extend(sorted(source_dir.rglob("*")))
+    for rel in build.get("sources") or []:
+        candidate = demo_dir / str(rel)
+        if not candidate.is_file():
+            candidate = source_dir / str(rel)
+        if candidate.is_file():
+            paths.append(candidate)
+    seen: set[Path] = set()
+    texts: list[str] = []
+    for path in paths:
+        if not path.is_file() or path.suffix.lower() not in LIVE_SOURCE_SUFFIXES:
+            continue
+        if path.name in LIVE_VENDORED_SOURCES:
+            continue
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return "\n".join(texts)
+
+
+def validate_live_params(demo_dir: Path, manifest: dict, result: ValidationResult) -> None:
+    """Cross-check live.params against what the demo actually declares/reads.
+
+    Warnings only: the checks are heuristics (a key can be composed at run
+    time), but they catch the two mistakes that produce dead sliders: a
+    manifest key the demo never declares (the device will not advertise it),
+    and a key that is declared but never read (the slider reports success
+    without affecting anything).
+    """
+    live = manifest.get("live")
+    if not isinstance(live, dict):
+        return
+    build = manifest.get("build") or {}
+    if build.get("kind") not in ("cpp", "cmake"):
+        return
+    params = live.get("params")
+    implemented = live.get("implemented") is True
+    if not isinstance(params, dict) or not params:
+        if implemented:
+            result.warn(
+                "live.params is empty: the UI mirrors whatever the device advertises, "
+                "so controls the demo does not implement can appear; declare the "
+                "parameters you read in live.params and with Params::declare()")
+        return
+    text = _live_sources_text(demo_dir, manifest)
+    if not text.strip():
+        return
+    declared = {match.group(1)
+                for match in re.finditer(r'\bdeclare\s*\(\s*"([A-Za-z0-9_]+)"', text)}
+    for name in params:
+        if name not in declared:
+            result.warn(
+                f"live.params.{name} is not declared by the demo: add "
+                f'Params::declare("{name}") before start() (the current transport '
+                "advertises and accepts only declared keys) or remove it from "
+                "live.params")
+            continue
+        remaining = re.sub(r'\bdeclare\s*\(\s*"%s"' % re.escape(name), "", text)
+        if not re.search(r"\b%s\b" % re.escape(name), remaining):
+            result.warn(
+                f"live.params.{name} is declared but never read: the device will "
+                "accept it and the UI will report success, but nothing in the demo "
+                "uses the value")
+    for name in sorted(declared - set(params)):
+        result.warn(
+            f'the demo declares "{name}" but live.params does not list it: the device '
+            "still advertises it with its built-in/default label and range, so add it "
+            "to live.params if you want to control the label (and keep the two lists "
+            "in sync)")
+
+
 def validate_manifest(
     manifest: dict[str, Any],
     demo_dir: Path,
@@ -476,6 +567,8 @@ def validate_manifest(
         if not isinstance(perf, dict) or not perf:
             result.warn(
                 "live.perf is missing; launch cannot verify result age / update rate")
+    if isinstance(live, dict):
+        validate_live_params(demo_dir, manifest, result)
 
     # A built artifact, when present, must be the right architecture.
     dist_binary = demo_dir / "dist" / str(build.get("binary", ""))

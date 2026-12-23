@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -215,42 +216,210 @@ void append_annex_b(std::vector<uint8_t>& out, const uint8_t* data, size_t size)
     out.insert(out.end(), data, data + size);
 }
 
+/* Declared-parameter model -------------------------------------------------
+ *
+ * Only declared keys are advertised in HELLO, accepted by the control plane
+ * and echoed in meta. Built-in keys have a fixed spec here; custom keys carry
+ * their own ParamSpec from Params::declare(). */
+
+struct BuiltinParamDef {
+    const char* key;
+    const char* type;
+    bool has_range;
+    double min;
+    double max;
+    double step;
+    const char* def;
+    const char* label;
+};
+
+const BuiltinParamDef kBuiltinParams[] = {
+    {"confidence", "number", true, 0.05, 0.95, 0.05, "0.60", "Confidence"},
+    {"nms", "number", true, 0.05, 0.95, 0.05, "0.45", "NMS IoU"},
+    {"max_det", "integer", true, 1, 100, 1, "20", "Max detections"},
+    {"lane_thr", "number", true, 0.05, 0.95, 0.05, "0.55", "Lane confidence"},
+    {"roi_top", "number", true, 0.0, 0.9, 0.05, "0.45", "ROI top edge"},
+    {"min_lane_px", "integer", true, 20, 1080, 10, "150", "Min lane length"},
+    {"lane_ema", "number", true, 0.0, 0.95, 0.05, "0.60", "Smoothing factor"},
+    {"max_lane_pts", "integer", true, 10, 80, 10, "40", "Lane points"},
+    {"show_roi", "boolean", false, 0, 0, 0, "true", "Overlay ROI"},
+    {"show_lanes", "boolean", false, 0, 0, 0, "true", "Show lanes"},
+    {"show_boxes", "boolean", false, 0, 0, 0, "true", "Show detection boxes"},
+};
+
+const BuiltinParamDef* builtin_param(const std::string& key) {
+    for (const auto& item : kBuiltinParams) {
+        if (key == item.key) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+ParamSpec spec_from_builtin(const BuiltinParamDef& def) {
+    ParamSpec spec;
+    spec.type = def.type;
+    spec.has_range = def.has_range;
+    spec.min = def.min;
+    spec.max = def.max;
+    spec.step = def.step;
+    spec.def = def.def;
+    spec.label = def.label;
+    return spec;
+}
+
+bool text_is_true(const std::string& value) {
+    return value == "1" || value == "true" || value == "yes" || value == "on";
+}
+
+bool text_is_false(const std::string& value) {
+    return value == "0" || value == "false" || value == "no" || value == "off";
+}
+
+std::string compact_number(double value) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.6f", value);
+    std::string text(buf);
+    while (!text.empty() && text.back() == '0') {
+        text.pop_back();
+    }
+    if (!text.empty() && text.back() == '.') {
+        text.pop_back();
+    }
+    return text.empty() ? std::string("0") : text;
+}
+
+/* Emit a JSON scalar for a parameter value carried as text. */
+void append_json_scalar(std::string& out, const std::string& type, const std::string& text) {
+    if (type == "boolean") {
+        out += text_is_true(text) ? "true" : "false";
+        return;
+    }
+    if (type == "integer") {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%lld", std::strtoll(text.c_str(), nullptr, 10));
+        out += buf;
+        return;
+    }
+    if (type == "number") {
+        char* end = nullptr;
+        const double number = std::strtod(text.c_str(), &end);
+        if (end != text.c_str() && end && *end == '\0' && std::isfinite(number)) {
+            out += compact_number(number);
+        } else {
+            out += "0";
+        }
+        return;
+    }
+    out += "\"" + json_escape(text) + "\"";
+}
+
+void append_spec_json(std::string& out, const ParamSpec& spec) {
+    out += "{\"type\":\"" + json_escape(spec.type) + "\"";
+    if (spec.has_range) {
+        out += ",\"min\":" + compact_number(spec.min);
+        out += ",\"max\":" + compact_number(spec.max);
+        if (spec.step > 0) {
+            out += ",\"step\":" + compact_number(spec.step);
+        }
+    }
+    if (!spec.def.empty()) {
+        out += ",\"default\":";
+        append_json_scalar(out, spec.type, spec.def);
+    }
+    if (!spec.label.empty()) {
+        out += ",\"label\":\"" + json_escape(spec.label) + "\"";
+    }
+    if (!spec.values.empty()) {
+        out += ",\"enum\":[";
+        for (size_t i = 0; i < spec.values.size(); ++i) {
+            if (i) {
+                out += ",";
+            }
+            out += "\"" + json_escape(spec.values[i]) + "\"";
+        }
+        out += "]";
+    }
+    out += "}";
+}
+
+/* Write "key":value for a built-in key; returns false for custom keys. */
+bool append_builtin_value(std::string& out, const std::string& key) {
+    if (key == "confidence") {
+        append_float(out, "confidence", g.params.confidence.load(), 3);
+    } else if (key == "nms") {
+        append_float(out, "nms", g.params.nms.load(), 3);
+    } else if (key == "max_det") {
+        append_int(out, "max_det", g.params.max_det.load());
+    } else if (key == "lane_thr") {
+        append_float(out, "lane_thr", g.params.lane_thr.load(), 3);
+    } else if (key == "roi_top") {
+        append_float(out, "roi_top", g.params.roi_top.load(), 3);
+    } else if (key == "min_lane_px") {
+        append_int(out, "min_lane_px", g.params.min_lane_px.load());
+    } else if (key == "lane_ema") {
+        append_float(out, "lane_ema", g.params.lane_ema.load(), 3);
+    } else if (key == "max_lane_pts") {
+        append_int(out, "max_lane_pts", g.params.max_lane_pts.load());
+    } else if (key == "show_roi" || key == "show_lanes" || key == "show_boxes") {
+        out += "\"" + key + "\":";
+        out += (key == "show_roi"   ? g.params.show_roi.load()
+                : key == "show_lanes" ? g.params.show_lanes.load()
+                                      : g.params.show_boxes.load())
+                   ? "true"
+                   : "false";
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void append_param_value(std::string& out, const std::string& key, const ParamSpec& spec) {
+    if (append_builtin_value(out, key)) {
+        return;
+    }
+    std::string text = spec.def;
+    auto extras = g.params.extras_snapshot();
+    const auto it = extras.find(key);
+    if (it != extras.end()) {
+        text = it->second;
+    }
+    out += "\"" + json_escape(key) + "\":";
+    append_json_scalar(out, spec.type, text);
+}
+
+/* Percent-decode one control value. The host percent-encodes values so that
+ * spaces, '=' and non-ASCII survive the whitespace-separated RCC1 line. */
+std::string percent_decode(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%' && i + 2 < input.size() &&
+            std::isxdigit(static_cast<unsigned char>(input[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(input[i + 2]))) {
+            const auto hex = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                return c - 'A' + 10;
+            };
+            out += static_cast<char>(hex(input[i + 1]) * 16 + hex(input[i + 2]));
+            i += 2;
+        } else {
+            out += input[i];
+        }
+    }
+    return out;
+}
+
 void params_json(std::string& out) {
     out += "\"params\":{";
-    append_float(out, "confidence", g.params.confidence.load(), 3);
-    out += ",";
-    append_float(out, "nms", g.params.nms.load(), 3);
-    out += ",";
-    append_int(out, "max_det", g.params.max_det.load());
-    out += ",";
-    append_float(out, "lane_thr", g.params.lane_thr.load(), 3);
-    out += ",";
-    append_float(out, "roi_top", g.params.roi_top.load(), 3);
-    out += ",";
-    append_int(out, "min_lane_px", g.params.min_lane_px.load());
-    out += ",";
-    append_float(out, "lane_ema", g.params.lane_ema.load(), 3);
-    out += ",";
-    append_int(out, "max_lane_pts", g.params.max_lane_pts.load());
-    out += ",\"show_roi\":";
-    out += g.params.show_roi.load() ? "true" : "false";
-    out += ",\"show_lanes\":";
-    out += g.params.show_lanes.load() ? "true" : "false";
-    out += ",\"show_boxes\":";
-    out += g.params.show_boxes.load() ? "true" : "false";
-    for (const auto& kv : g.params.extras_snapshot()) {
-        out += ",";
-        out += "\"" + json_escape(kv.first) + "\":";
-        const std::string& value = kv.second;
-        char* end = nullptr;
-        const double number = std::strtod(value.c_str(), &end);
-        if (end != value.c_str() && end && *end == '\0' && std::isfinite(number)) {
-            out += float_text(static_cast<float>(number), 6);
-        } else if (value == "true" || value == "false") {
-            out += value;
-        } else {
-            out += "\"" + json_escape(value) + "\"";
+    bool first = true;
+    for (const auto& kv : g.params.declared_snapshot()) {
+        if (!first) {
+            out += ",";
         }
+        first = false;
+        append_param_value(out, kv.first, kv.second);
     }
     out += "}";
 }
@@ -303,7 +472,7 @@ void handle_control_line(const std::string& line, const sockaddr_in& peer, sockl
             continue;
         }
         const std::string key = token.substr(0, eq);
-        const std::string value = token.substr(eq + 1);
+        const std::string value = percent_decode(token.substr(eq + 1));
         if (key == "seq") {
             seq = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
             continue;
@@ -320,7 +489,9 @@ void handle_control_line(const std::string& line, const sockaddr_in& peer, sockl
 }
 
 void control_loop() {
-    char buffer[2048];
+    // The host refuses to send lines above 2048 bytes and caps text values at
+    // 256 bytes, so this buffer is never approached by a well-behaved client.
+    char buffer[4096];
     while (g.running.load()) {
         sockaddr_in peer{};
         socklen_t peer_len = sizeof(peer);
@@ -408,6 +579,114 @@ bool send_overlay_field(const char* field, const char* payload) {
 // Params
 // ---------------------------------------------------------------------------
 
+bool Params::declare(const std::string& key, const ParamSpec& spec) {
+    if (key.empty() || key.size() > 32 || key == "force_idr") {
+        return false;
+    }
+    // The RCC1 control line is whitespace-separated and the host only accepts
+    // this identifier shape; anything else would be advertised but rejected
+    // on every SET.
+    if (!(key[0] >= 'a' && key[0] <= 'z')) {
+        return false;
+    }
+    for (char c : key) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    ParamSpec resolved = spec;
+    if (const BuiltinParamDef* def = builtin_param(key)) {
+        // Built-in keys always use the built-in spec: their storage is a typed
+        // atomic, so a caller-supplied type/range would be a lie.
+        resolved = spec_from_builtin(*def);
+    } else if (resolved.type.empty()) {
+        return false; // custom key without a spec
+    }
+    {
+        std::lock_guard<std::mutex> lock(decl_mutex_);
+        for (const auto& item : declared_) {
+            if (item.first == key) {
+                return true; // already declared
+            }
+        }
+        // Built-ins are a fixed set of 11; only custom declarations count
+        // against the cap, so advertise_all_builtin() can never be truncated.
+        if (!builtin_param(key)) {
+            size_t custom = 0;
+            for (const auto& item : declared_) {
+                if (!builtin_param(item.first)) {
+                    ++custom;
+                }
+            }
+            if (custom >= 24) {
+                return false;
+            }
+        }
+        declared_.emplace_back(key, resolved);
+    }
+    if (!builtin_param(key) && !resolved.def.empty()) {
+        std::lock_guard<std::mutex> lock(extras_mutex_);
+        if (extras_.find(key) == extras_.end()) {
+            extras_[key] = resolved.def;
+        }
+    }
+    version.fetch_add(1);
+    return true;
+}
+
+bool Params::is_declared(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(decl_mutex_);
+    for (const auto& item : declared_) {
+        if (item.first == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Params::declared_spec(const std::string& key, ParamSpec* out) const {
+    std::lock_guard<std::mutex> lock(decl_mutex_);
+    for (const auto& item : declared_) {
+        if (item.first == key) {
+            if (out) {
+                *out = item.second;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::pair<std::string, ParamSpec>> Params::declared_snapshot() const {
+    std::lock_guard<std::mutex> lock(decl_mutex_);
+    return declared_;
+}
+
+void Params::clear_declarations() {
+    std::lock_guard<std::mutex> lock(decl_mutex_);
+    declared_.clear();
+}
+
+void Params::declare_all_builtins() {
+    for (const auto& item : kBuiltinParams) {
+        declare(item.key);
+    }
+}
+
+void Params::seed_declared_defaults() {
+    const auto declared = declared_snapshot();
+    std::lock_guard<std::mutex> lock(extras_mutex_);
+    for (const auto& item : declared) {
+        if (builtin_param(item.first) || item.second.def.empty()) {
+            continue;
+        }
+        if (extras_.find(item.first) == extras_.end()) {
+            extras_[item.first] = item.second.def;
+        }
+    }
+}
+
 bool Params::apply(const std::string& key, const std::string& value, std::string* applied) {
     auto mark = [&]() {
         if (applied) {
@@ -420,11 +699,34 @@ bool Params::apply(const std::string& key, const std::string& value, std::string
         return true;
     };
 
+    if (key == "force_idr") {
+        if (value == "1" || value == "true" || value == "yes") {
+            force_idr.store(true);
+        } else if (value == "0" || value == "false" || value == "no") {
+            force_idr.store(false);
+        } else {
+            return false;
+        }
+        return mark();
+    }
+
+    // Declaration gate: only keys the demo declared are accepted. Anything
+    // else is reported in the ACK's ``ignored`` list, so the host UI shows the
+    // change as failed instead of pretending it was applied.
+    ParamSpec spec;
+    if (!declared_spec(key, &spec)) {
+        return false;
+    }
+
     if (key == "confidence" || key == "nms") {
         char* end = nullptr;
         const float parsed = std::strtof(value.c_str(), &end);
-        if (end == value.c_str() || (end && *end != '\0') || !std::isfinite(parsed) ||
-            parsed < 0.001f || parsed > 1.0f) {
+        if (end == value.c_str() || (end && *end != '\0') || !std::isfinite(parsed)) {
+            return false;
+        }
+        // The declared spec is the single source of truth for the range, so
+        // the slider, the ACK and the stored value can never disagree.
+        if (spec.has_range && (parsed < spec.min || parsed > spec.max)) {
             return false;
         }
         if (key == "confidence") {
@@ -437,20 +739,14 @@ bool Params::apply(const std::string& key, const std::string& value, std::string
     if (key == "max_det") {
         char* end = nullptr;
         const long parsed = std::strtol(value.c_str(), &end, 10);
-        if (end == value.c_str() || (end && *end != '\0') || parsed < 1 || parsed > 1000) {
+        if (end == value.c_str() || (end && *end != '\0')) {
+            return false;
+        }
+        if (spec.has_range &&
+            (static_cast<double>(parsed) < spec.min || static_cast<double>(parsed) > spec.max)) {
             return false;
         }
         max_det.store(static_cast<int>(parsed));
-        return mark();
-    }
-    if (key == "force_idr") {
-        if (value == "1" || value == "true" || value == "yes") {
-            force_idr.store(true);
-        } else if (value == "0" || value == "false" || value == "no") {
-            force_idr.store(false);
-        } else {
-            return false;
-        }
         return mark();
     }
     if (key == "lane_thr" || key == "roi_top" || key == "lane_ema") {
@@ -459,14 +755,14 @@ bool Params::apply(const std::string& key, const std::string& value, std::string
         if (end == value.c_str() || (end && *end != '\0') || !std::isfinite(parsed)) {
             return false;
         }
+        if (spec.has_range && (parsed < spec.min || parsed > spec.max)) {
+            return false;
+        }
         if (key == "lane_thr") {
-            if (parsed < 0.05f || parsed > 0.95f) return false;
             lane_thr.store(parsed);
         } else if (key == "roi_top") {
-            if (parsed < 0.0f || parsed > 0.9f) return false;
             roi_top.store(parsed);
         } else {
-            if (parsed < 0.0f || parsed > 0.95f) return false;
             lane_ema.store(parsed);
         }
         return mark();
@@ -477,11 +773,13 @@ bool Params::apply(const std::string& key, const std::string& value, std::string
         if (end == value.c_str() || (end && *end != '\0')) {
             return false;
         }
+        if (spec.has_range &&
+            (static_cast<double>(parsed) < spec.min || static_cast<double>(parsed) > spec.max)) {
+            return false;
+        }
         if (key == "min_lane_px") {
-            if (parsed < 20 || parsed > 1080) return false;
             min_lane_px.store(static_cast<int>(parsed));
         } else {
-            if (parsed < 10 || parsed > 80) return false;
             max_lane_pts.store(static_cast<int>(parsed));
         }
         return mark();
@@ -504,32 +802,85 @@ bool Params::apply(const std::string& key, const std::string& value, std::string
         }
         return mark();
     }
-    // Generic demo tunables: keep a bounded set of simple identifiers so a
-    // lane demo can read e.g. lane_thr without changing this header.
-    if (key.size() < 2 || key.size() > 32) {
-        return false;
-    }
-    if (!(key[0] >= 'a' && key[0] <= 'z')) {
-        return false;
-    }
-    for (char c : key) {
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-        if (!ok) {
+
+    // Declared custom key: validate against the declared spec, then keep the
+    // value in the extras table (read by get_number/get_bool/get_text).
+    if (spec.type == "boolean") {
+        bool parsed;
+        if (text_is_true(value)) {
+            parsed = true;
+        } else if (text_is_false(value)) {
+            parsed = false;
+        } else {
             return false;
         }
+        std::lock_guard<std::mutex> lock(extras_mutex_);
+        extras_[key] = parsed ? "true" : "false";
+        return mark();
     }
-    if (value.empty() || value.size() > 32 || value.find_first_of(" \t\r\n") != std::string::npos) {
+    if (spec.type == "integer") {
+        char* end = nullptr;
+        const long parsed = std::strtol(value.c_str(), &end, 10);
+        if (end == value.c_str() || (end && *end != '\0')) {
+            return false;
+        }
+        if (spec.has_range &&
+            (static_cast<double>(parsed) < spec.min || static_cast<double>(parsed) > spec.max)) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(extras_mutex_);
+        extras_[key] = std::to_string(parsed);
+        return mark();
+    }
+    if (spec.type == "number") {
+        char* end = nullptr;
+        const double parsed = std::strtod(value.c_str(), &end);
+        if (end == value.c_str() || (end && *end != '\0') || !std::isfinite(parsed)) {
+            return false;
+        }
+        if (spec.has_range && (parsed < spec.min || parsed > spec.max)) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(extras_mutex_);
+        extras_[key] = compact_number(parsed);
+        return mark();
+    }
+    if (spec.type == "enum") {
+        bool known = false;
+        for (const auto& choice : spec.values) {
+            if (choice == value) {
+                known = true;
+                break;
+            }
+        }
+        if (!known || value.size() > 256) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(extras_mutex_);
+        extras_[key] = value;
+        return mark();
+    }
+    if (value.size() > 256) {
         return false;
     }
     {
         std::lock_guard<std::mutex> lock(extras_mutex_);
-        const auto it = extras_.find(key);
-        if (it == extras_.end() && extras_.size() >= 16) {
-            return false;
-        }
         extras_[key] = value;
     }
     return mark();
+}
+
+bool Params::get_text(const std::string& key, std::string* out) const {
+    if (!out) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(extras_mutex_);
+    const auto it = extras_.find(key);
+    if (it == extras_.end()) {
+        return false;
+    }
+    *out = it->second;
+    return true;
 }
 
 bool Params::get_number(const std::string& key, float* out) const {
@@ -612,6 +963,9 @@ bool start(const Config& config) {
     }
 
     g.config = config;
+    if (g.config.advertise_all_builtin) {
+        g.params.declare_all_builtins();
+    }
     g.params.confidence.store(0.60f);
     g.params.nms.store(0.45f);
     g.params.max_det.store(20);
@@ -625,6 +979,7 @@ bool start(const Config& config) {
     g.params.show_lanes.store(true);
     g.params.show_boxes.store(true);
     g.params.clear_extras();
+    g.params.seed_declared_defaults();
     g.params.version.store(0);
     if (g.config.max_payload < 64) {
         g.config.max_payload = 64;
@@ -1023,18 +1378,23 @@ bool send_hello() {
     json += "},";
     params_json(json);
     json += ",\"params_schema\":{";
-    json += "\"confidence\":{\"type\":\"number\",\"min\":0.05,\"max\":0.95,\"step\":0.05,\"default\":0.60},";
-    json += "\"nms\":{\"type\":\"number\",\"min\":0.05,\"max\":0.95,\"step\":0.05,\"default\":0.45},";
-    json += "\"max_det\":{\"type\":\"integer\",\"min\":1,\"max\":100,\"step\":1,\"default\":20},";
-    json += "\"lane_thr\":{\"type\":\"number\",\"min\":0.05,\"max\":0.95,\"step\":0.05,\"default\":0.55},";
-    json += "\"roi_top\":{\"type\":\"number\",\"min\":0.0,\"max\":0.9,\"step\":0.05,\"default\":0.45},";
-    json += "\"min_lane_px\":{\"type\":\"integer\",\"min\":20,\"max\":1080,\"step\":10,\"default\":150},";
-    json += "\"lane_ema\":{\"type\":\"number\",\"min\":0.0,\"max\":0.95,\"step\":0.05,\"default\":0.60},";
-    json += "\"max_lane_pts\":{\"type\":\"integer\",\"min\":10,\"max\":80,\"step\":10,\"default\":40},";
-    json += "\"show_roi\":{\"type\":\"boolean\",\"default\":true},";
-    json += "\"show_lanes\":{\"type\":\"boolean\",\"default\":true},";
-    json += "\"show_boxes\":{\"type\":\"boolean\",\"default\":true}";
-    json += "},\"overlay\":{\"kinds\":[\"polyline\",\"polygon\",\"point\",\"text\"],";
+    {
+        bool first = true;
+        for (const auto& item : g.params.declared_snapshot()) {
+            if (!first) {
+                json += ",";
+            }
+            first = false;
+            json += "\"" + json_escape(item.first) + "\":";
+            append_spec_json(json, item.second);
+        }
+    }
+    // Tells the host that this schema is the device's complete declaration:
+    // serve_demo.py then renders exactly these controls and does not merge in
+    // manifest-only keys. Older binaries omit the flag and keep the legacy
+    // union behaviour.
+    json += "},\"params_declared\":true";
+    json += ",\"overlay\":{\"kinds\":[\"polyline\",\"polygon\",\"point\",\"text\"],";
     json += "\"spaces\":[\"model\",\"frame\"],\"max_shapes\":16,\"max_pts\":80}";
     json += ",\"labels\":[";
     for (size_t i = 0; i < g.config.labels.size(); ++i) {
@@ -1146,6 +1506,18 @@ bool selftest() {
     timeout.tv_sec = 2;
     setsockopt(receiver, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
+    /* Declarations are the UI contract. This test declares the built-in
+     * confidence/lane_thr, a custom number (fall_drop) and a text key (note),
+     * and deliberately leaves roi_top undeclared to prove that the control
+     * plane rejects it instead of pretending success. */
+    g.params.clear_declarations();
+    g.params.declare("confidence");
+    g.params.declare("lane_thr");
+    g.params.declare("fall_drop", ParamSpec::number(0.05, 0.95, 0.05, "0.40", "Hip drop"));
+    g.params.declare("note", ParamSpec::text("boot", "Note"));
+    g.params.declare("custom_flag", ParamSpec::boolean(true, "Flag"));
+    g.params.declare("mode", ParamSpec::enumeration({"left", "right", "off"}, "off", "Mode"));
+
     Config config;
     config.host = "127.0.0.1";
     config.video_port = video_port;
@@ -1179,7 +1551,11 @@ bool selftest() {
     bool got_video = false;
     bool got_keyframe = false;
     bool got_shapes = false;
-    for (int i = 0; i < 32; ++i) {
+    bool got_hello = false;
+    bool hello_declared = false;
+    bool hello_has_keys = false;
+    bool hello_no_undeclared = true;
+    for (int i = 0; i < 64; ++i) {
         uint8_t buffer[2048];
         const ssize_t n = recvfrom(receiver, buffer, sizeof(buffer), 0, nullptr, nullptr);
         if (n < static_cast<ssize_t>(kHeaderSize)) {
@@ -1188,23 +1564,38 @@ bool selftest() {
         if (read_u32(buffer) != kMagic) {
             continue;
         }
-        if (buffer[5] == kVideo) {
+        if (buffer[5] == kHello) {
+            got_hello = true;
+            const std::string text(reinterpret_cast<char*>(buffer), static_cast<size_t>(n));
+            hello_declared = text.find("\"params_declared\":true") != std::string::npos;
+            hello_has_keys = text.find("\"lane_thr\"") != std::string::npos &&
+                             text.find("\"fall_drop\"") != std::string::npos &&
+                             text.find("\"confidence\"") != std::string::npos &&
+                             text.find("\"note\"") != std::string::npos;
+            hello_no_undeclared = text.find("\"roi_top\"") == std::string::npos &&
+                                  text.find("\"show_lanes\"") == std::string::npos;
+        } else if (buffer[5] == kVideo) {
             got_video = true;
             got_keyframe = (read_u16(buffer + 6) & kFlagKeyframe) != 0;
         } else if (buffer[5] == kMeta) {
-            std::string text(reinterpret_cast<char*>(buffer), static_cast<size_t>(n));
+            const std::string text(reinterpret_cast<char*>(buffer), static_cast<size_t>(n));
             if (text.find("\"shapes\":[{\"kind\":\"polyline\"") != std::string::npos) {
                 got_shapes = true;
             }
         }
-        if (got_video && got_shapes) {
+        if (got_video && got_shapes && got_hello) {
             break;
         }
     }
 
-    // Control plane: set a parameter and ask for an IDR.
+    // Control plane: declared keys apply, undeclared keys are rejected.
     bool control_ok = false;
+    bool undeclared_ok = false;
+    bool range_ok = false;
     bool custom_ok = false;
+    bool text_ok = false;
+    bool bool_ok = false;
+    bool enum_ok = false;
     int control_client = socket(AF_INET, SOCK_DGRAM, 0);
     if (control_client >= 0) {
         setsockopt(control_client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
@@ -1212,33 +1603,61 @@ bool selftest() {
         ctrl.sin_family = AF_INET;
         ctrl.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         ctrl.sin_port = htons(control_port);
-        const char* line = "RCC1 SET seq=7 confidence=0.71 force_idr=1\n";
-        sendto(control_client, line, std::strlen(line), 0,
-               reinterpret_cast<sockaddr*>(&ctrl), sizeof(ctrl));
         char ack[512];
-        const ssize_t n = recvfrom(control_client, ack, sizeof(ack) - 1, 0, nullptr, nullptr);
-        if (n > 0) {
+        const auto exchange = [&](const char* line) -> bool {
+            sendto(control_client, line, std::strlen(line), 0,
+                   reinterpret_cast<sockaddr*>(&ctrl), sizeof(ctrl));
+            const ssize_t n = recvfrom(control_client, ack, sizeof(ack) - 1, 0, nullptr, nullptr);
+            if (n <= 0) {
+                return false;
+            }
             ack[n] = '\0';
-            control_ok = std::strstr(ack, "RCC1 ACK") != nullptr &&
-                         std::strstr(ack, "ok=1") != nullptr &&
-                         std::strstr(ack, "confidence") != nullptr;
-        }
-        const char* custom_line = "RCC1 SET seq=8 lane_custom=0.42 custom_flag=1\n";
-        sendto(control_client, custom_line, std::strlen(custom_line), 0,
-               reinterpret_cast<sockaddr*>(&ctrl), sizeof(ctrl));
-        char custom_ack[512];
-        const ssize_t n2 = recvfrom(control_client, custom_ack, sizeof(custom_ack) - 1,
-                                    0, nullptr, nullptr);
+            return true;
+        };
+
+        control_ok = exchange("RCC1 SET seq=7 confidence=0.71 force_idr=1\n") &&
+                     std::strstr(ack, "RCC1 ACK") != nullptr &&
+                     std::strstr(ack, "ok=1") != nullptr &&
+                     std::strstr(ack, "applied=confidence,force_idr") != nullptr;
+
+        undeclared_ok = exchange("RCC1 SET seq=8 roi_top=0.5\n") &&
+                        std::strstr(ack, "ok=0") != nullptr &&
+                        std::strstr(ack, "ignored=roi_top") != nullptr;
+
+        // Declared but outside the declared spec: the device must reject it,
+        // not store it and report ok.
+        range_ok = exchange("RCC1 SET seq=11 confidence=0.97\n") &&
+                   std::strstr(ack, "ok=0") != nullptr &&
+                   std::strstr(ack, "ignored=confidence") != nullptr;
+        range_ok = range_ok && exchange("RCC1 SET seq=12 fall_drop=5.0\n") &&
+                   std::strstr(ack, "ok=0") != nullptr &&
+                   std::strstr(ack, "ignored=fall_drop") != nullptr;
+
+        custom_ok = exchange("RCC1 SET seq=9 fall_drop=0.42\n") &&
+                    std::strstr(ack, "ok=1") != nullptr;
         float custom_number = 0.0f;
-        bool custom_flag = false;
-        if (n2 > 0) {
-            custom_ack[n2] = '\0';
-            custom_ok = std::strstr(custom_ack, "lane_custom") != nullptr &&
-                        g.params.get_number("lane_custom", &custom_number) &&
-                        std::fabs(custom_number - 0.42f) < 0.001f &&
-                        g.params.get_bool("custom_flag", &custom_flag) &&
-                        custom_flag;
-        }
+        custom_ok = custom_ok && g.params.get_number("fall_drop", &custom_number) &&
+                    std::fabs(custom_number - 0.42f) < 0.001f;
+
+        // Percent-encoded values survive the whitespace-separated RCC1 line.
+        text_ok = exchange("RCC1 SET seq=10 note=hello%20world\n") &&
+                  std::strstr(ack, "ok=1") != nullptr;
+        std::string note;
+        text_ok = text_ok && g.params.get_text("note", &note) && note == "hello world";
+
+        bool flag = false;
+        bool_ok = exchange("RCC1 SET seq=13 custom_flag=0\n") &&
+                  std::strstr(ack, "ok=1") != nullptr &&
+                  g.params.get_bool("custom_flag", &flag) && !flag;
+
+        enum_ok = exchange("RCC1 SET seq=14 mode=left\n") &&
+                  std::strstr(ack, "ok=1") != nullptr;
+        std::string mode_text;
+        enum_ok = enum_ok && g.params.get_text("mode", &mode_text) && mode_text == "left";
+        enum_ok = enum_ok && exchange("RCC1 SET seq=15 mode=sideways\n") &&
+                  std::strstr(ack, "ok=0") != nullptr &&
+                  std::strstr(ack, "ignored=mode") != nullptr;
+
         close(control_client);
     }
 
@@ -1247,17 +1666,19 @@ bool selftest() {
     stop();
     close(receiver);
 
-    const bool ok = got_video && got_keyframe && got_shapes && control_ok &&
-                    custom_ok && params_ok && idr_ok;
+    const bool ok = got_video && got_keyframe && got_shapes && got_hello && hello_declared &&
+                    hello_has_keys && hello_no_undeclared && control_ok && undeclared_ok &&
+                    range_ok && custom_ok && text_ok && bool_ok && enum_ok && params_ok && idr_ok;
     if (ok) {
         std::printf("live self-test ok\n");
     } else {
-        std::printf("live self-test failed: video=%d keyframe=%d shapes=%d control=%d "
-                    "custom=%d params=%d idr=%d\n",
-                    got_video, got_keyframe, got_shapes, control_ok, custom_ok,
-                    params_ok, idr_ok);
+        std::printf("live self-test failed: video=%d keyframe=%d shapes=%d hello=%d "
+                    "declared=%d keys=%d no_undeclared=%d control=%d undeclared=%d "
+                    "range=%d custom=%d text=%d bool=%d enum=%d params=%d idr=%d\n",
+                    got_video, got_keyframe, got_shapes, got_hello, hello_declared,
+                    hello_has_keys, hello_no_undeclared, control_ok, undeclared_ok,
+                    range_ok, custom_ok, text_ok, bool_ok, enum_ok, params_ok, idr_ok);
     }
     return ok;
 }
-
 } // namespace recamera_live

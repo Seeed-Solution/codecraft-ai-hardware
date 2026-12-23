@@ -364,7 +364,9 @@
     els.drops.textContent = next.fragment_drops || 0;
     els.sessionInfo.textContent = next.session_dir ? next.session_dir.split(/[\\/]/).pop() : 'Session not started';
 
-    if (next.param_schema && Object.keys(next.param_schema).length) {
+    /* An empty schema is meaningful: a device that declares parameters but
+     * declares none must clear whatever the manifest rendered at boot. */
+    if (next.param_schema) {
       applySchema(next.param_schema);
     }
     const merged = Object.assign({}, params, next.params || {});
@@ -448,7 +450,7 @@
     if (!entries.length) {
       const p = document.createElement('p');
       p.className = 'hint';
-      p.textContent = 'demo.json does not declare live.params.';
+      p.textContent = 'No parameters declared: add Params::declare() in the demo and the matching entry in demo.json live.params.';
       els.params.appendChild(p);
       return;
     }
@@ -537,19 +539,25 @@
     return dot >= 0 ? text.length - dot - 1 : 0;
   }
 
-  function updateParamControls() {
+  function updateParamControls(forceName) {
     for (const [name, value] of Object.entries(params)) {
       const control = document.getElementById(`p-${name}`);
       const output = document.getElementById(`o-${name}`);
       if (!control || pendingParams.has(name)) continue;
+      const force = name === forceName;
       if (control.type === 'checkbox') {
         control.checked = !!value;
         if (output) output.textContent = control.checked ? 'On' : 'Off';
-      } else if (document.activeElement !== control) {
+      } else if (force || document.activeElement !== control) {
         control.value = value;
         if (output) {
+          /* Read back the clamped value for ranges: a device value outside
+           * the manifest's min/max (e.g. a newer firmware default) would
+           * otherwise show the raw number while the thumb sits at the limit.
+           * Other controls (select/number/string) keep the raw value — a
+           * <select> with an unknown option reports an empty value. */
           output.textContent = control.type === 'range'
-            ? Number(value).toFixed(stepDecimals(control.step))
+            ? Number(control.value).toFixed(stepDecimals(control.step))
             : String(value);
         }
       }
@@ -571,7 +579,20 @@
       if (!res.ok || !data.ok) {
         const detail = (data.ack && data.ack.detail) || data.error ||
           (Array.isArray(data.details) ? data.details.join('; ') : `HTTP ${res.status}`);
+        /* Roll the control back to the device's last known value. The send
+         * failed, so leaving the optimistic value on screen is exactly the
+         * "I changed it but nothing happened" trap — and a focused slider
+         * would otherwise keep it until the user clicks somewhere else. */
+        const reply = data && data.params && Object.prototype.hasOwnProperty.call(data.params, name)
+          ? data.params : null;
+        const known = reply || (state && state.params) || {};
+        if (known[name] !== undefined) {
+          params[name] = known[name];
+        } else if (paramSchema[name] && paramSchema[name].default !== undefined) {
+          params[name] = paramSchema[name].default;
+        }
         pendingParams.delete(name);
+        updateParamControls(name);
         els.paramsState.textContent = 'Failed';
         toast(`Failed to send parameter ${name}: ${detail}`, 'bad');
         return;
@@ -581,7 +602,10 @@
       els.paramsState.textContent = 'Applied';
       updateParamControls();
     } catch (err) {
+      const known = (state && state.params) || {};
+      if (known[name] !== undefined) params[name] = known[name];
       pendingParams.delete(name);
+      updateParamControls(name);
       els.paramsState.textContent = 'Network error';
       toast(`Failed to send parameter: ${err.message}`, 'bad');
     }
@@ -833,7 +857,12 @@
     const key = `${entry.at || ''}|${entry.level || ''}|${entry.msg}`;
     if (logKeys.has(key)) return;
     logKeys.add(key);
-    if (logKeys.size > 1000) logKeys.clear();
+    /* Evict only the oldest key: clearing the whole set made the next state
+     * event re-append the 100 lines still on screen as duplicates. */
+    if (logKeys.size > 1000) {
+      const oldest = logKeys.values().next().value;
+      if (oldest !== undefined) logKeys.delete(oldest);
+    }
     const li = document.createElement('li');
     li.className = entry.level || 'info';
     const time = document.createElement('span');

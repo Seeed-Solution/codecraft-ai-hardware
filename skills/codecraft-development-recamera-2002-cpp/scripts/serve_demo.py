@@ -30,6 +30,7 @@ import ipaddress
 import json
 import os
 import queue
+import re
 import secrets
 import shutil
 import socket
@@ -73,6 +74,18 @@ MAX_BODY = 1 << 20
 META_MAX_BYTES = 8192
 MAX_SHAPES = 16
 MAX_SHAPE_POINTS = 80
+PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+# The device receive buffer is 4096 B and its text/enum values are capped at
+# 256 B; keep a margin so a well-behaved host can never truncate a line.
+MAX_CONTROL_LINE = 2048
+MAX_TEXT_BYTES = 256
+
+# Only used when neither demo.json nor the device declares parameters: keeps
+# the viewer usable for a bare transport without inventing more controls.
+FALLBACK_SEED = {
+    "confidence": {"type": "number", "min": 0.05, "max": 0.95, "step": 0.05,
+                   "default": 0.60},
+}
 
 
 def _utc_stamp() -> str:
@@ -121,6 +134,17 @@ class LiveState:
     stats: dict[str, Any] = field(default_factory=dict)
     params: dict[str, Any] = field(default_factory=dict)
     param_schema: dict[str, Any] = field(default_factory=dict)
+    # demo.json's live.params. When non-empty the manifest is the UI contract;
+    # a device that also sends params_declared=true is authoritative instead.
+    manifest_schema: dict[str, Any] = field(default_factory=dict)
+    manifest_authoritative: bool = False
+    device_declared: bool = False
+    # Device-advertised keys the effective schema hides (manifest-authoritative
+    # mode) and manifest keys the device does not advertise (device-declared
+    # mode). Both are surfaced in /api/state and the session so a mismatch is
+    # visible instead of silently producing inert controls.
+    hidden_device_keys: list[str] = field(default_factory=list)
+    dropped_manifest_keys: list[str] = field(default_factory=list)
     device_addr: str = ""
     last_seen: float = 0.0
     last_video_at: float = 0.0
@@ -152,12 +176,42 @@ class LiveState:
                 self.demo_name = str(payload["demo"])
             if payload.get("params") and not self.params:
                 self.params = dict(payload["params"])
-            if payload.get("params_schema"):
-                # demo.json wins for overlapping keys, but the device can
-                # advertise controls the manifest did not repeat.
-                merged = dict(payload["params_schema"])
+            device_schema = payload.get("params_schema")
+            if not isinstance(device_schema, dict):
+                return
+            device_schema = {name: dict(spec) for name, spec in device_schema.items()
+                             if isinstance(spec, dict)}
+            device_declared = bool(payload.get("params_declared"))
+            self.device_declared = device_declared
+            if device_declared:
+                # The device declares exactly what the demo implements. Its
+                # schema wins; demo.json only contributes labels for keys the
+                # device advertises. A manifest key the demo forgot to declare
+                # is dropped instead of rendered as an inert control.
+                merged = device_schema
+                for name, spec in self.manifest_schema.items():
+                    if not isinstance(spec, dict):
+                        continue
+                    label = spec.get("label")
+                    if name in merged and label:
+                        merged[name] = {**merged[name], "label": label}
+                self.param_schema = merged
+                self.hidden_device_keys = []
+                self.dropped_manifest_keys = sorted(set(self.manifest_schema) - set(merged))
+            elif self.manifest_authoritative:
+                # Older device binary without the declaration flag: the
+                # manifest decides which controls exist; device-only keys are
+                # hidden and reported.
+                self.param_schema = dict(self.manifest_schema)
+                self.hidden_device_keys = sorted(set(device_schema) - set(self.param_schema))
+                self.dropped_manifest_keys = []
+            else:
+                # No manifest declaration either: mirror the device verbatim.
+                merged = dict(device_schema)
                 merged.update(self.param_schema)
                 self.param_schema = merged
+                self.hidden_device_keys = []
+                self.dropped_manifest_keys = []
 
     def update_meta(self, payload: dict[str, Any]) -> None:
         now = time.monotonic()
@@ -232,6 +286,12 @@ class LiveState:
                 "stats": dict(self.stats),
                 "params": dict(self.params),
                 "param_schema": dict(self.param_schema),
+                "params_source": (
+                    "device" if self.device_declared
+                    else "manifest" if self.manifest_authoritative
+                    else "device"),
+                "hidden_device_keys": list(self.hidden_device_keys),
+                "dropped_manifest_keys": list(self.dropped_manifest_keys),
                 "video": {
                     "frames": self.video_frames,
                     "keyframes": self.keyframes,
@@ -433,7 +493,9 @@ class SessionRecorder:
             "ended_at": None,
             "video": {"codec": "h264", "frames": 0, "keyframes": 0, "bytes": 0},
             "meta": {"count": 0},
-            "params": {"initial": {}, "final": {}, "changes": []},
+            "params": {"initial": {}, "final": {}, "changes": [],
+                       "schema": {}, "hidden_device_keys": [],
+                       "dropped_manifest_keys": []},
             "logs": {"path": "logs/device.log", "lines": 0},
             "frames": [],
             "artifacts": [],
@@ -507,6 +569,13 @@ class SessionRecorder:
         with self._lock:
             self._meta["meta"]["count"] += 1
 
+    def set_schema(self, schema: dict[str, Any], hidden: list[str],
+                   dropped: list[str]) -> None:
+        with self._lock:
+            self._meta["params"]["schema"] = dict(schema)
+            self._meta["params"]["hidden_device_keys"] = list(hidden)
+            self._meta["params"]["dropped_manifest_keys"] = list(dropped)
+
     def set_params(self, initial: dict[str, Any] | None = None, final: dict[str, Any] | None = None,
                    change: dict[str, Any] | None = None) -> None:
         with self._lock:
@@ -568,6 +637,14 @@ class ControlClient:
             return {"ok": False, "detail": "device-host not configured"}
         seq = int(time.time() * 1000) & 0xFFFFFFFF if seq is None else int(seq)
         line = format_control(command, seq, params)
+        # The RCC1 line is read into a fixed device buffer; refuse anything
+        # close to it instead of letting the device truncate trailing keys and
+        # still ACK the prefix.
+        if len(line) > MAX_CONTROL_LINE:
+            return {"ok": False, "seq": seq,
+                    "detail": f"control line too long: {len(line)} B > "
+                              f"{MAX_CONTROL_LINE} B; send fewer/smaller values",
+                    "applied": [], "ignored": []}
         last_error = ""
         for _ in range(max(1, retries)):
             try:
@@ -720,7 +797,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(self.server.state.snapshot())
             elif path == "/api/params":
                 snap = self.server.state.snapshot()
-                self._send_json({"ok": True, "params": snap["params"], "schema": snap["param_schema"]})
+                self._send_json({
+                    "ok": True,
+                    "params": snap["params"],
+                    "schema": snap["param_schema"],
+                    "source": snap["params_source"],
+                    "device_only": snap["hidden_device_keys"],
+                    "undeclared": snap["dropped_manifest_keys"],
+                })
             elif path == "/api/events":
                 self._stream_events()
             elif path == "/api/video":
@@ -931,6 +1015,12 @@ class Handler(BaseHTTPRequestHandler):
 def validate_params(values: dict[str, Any], schema: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     for name, value in values.items():
+        if not isinstance(name, str) or not PARAM_NAME_RE.match(name):
+            # The RCC1 line is whitespace-separated ASCII, and the device
+            # parser only accepts identifier keys; reject anything else before
+            # it can produce an unparseable line.
+            errors.append(f"{name}: parameter names must match [a-z][a-z0-9_]*")
+            continue
         spec = schema.get(name)
         if not isinstance(spec, dict):
             errors.append(f"{name}: unknown parameter")
@@ -952,9 +1042,15 @@ def validate_params(values: dict[str, Any], schema: dict[str, Any]) -> list[str]
             if value not in spec.get("enum", []):
                 errors.append(f"{name}: must be one of {spec.get('enum', [])}")
                 continue
+            if isinstance(value, str) and len(value.encode("utf-8")) > MAX_TEXT_BYTES:
+                errors.append(f"{name}: value exceeds {MAX_TEXT_BYTES} bytes")
+                continue
         elif kind == "string":
             if not isinstance(value, str):
                 errors.append(f"{name}: expected string")
+                continue
+            if len(value.encode("utf-8")) > MAX_TEXT_BYTES:
+                errors.append(f"{name}: value exceeds {MAX_TEXT_BYTES} bytes")
                 continue
         minimum = spec.get("min")
         maximum = spec.get("max")
@@ -1175,6 +1271,29 @@ class UdpIngest(threading.Thread):
                 return
             if isinstance(hello, dict):
                 self.state.update_hello(hello)
+                self.recorder.set_schema(dict(self.state.param_schema),
+                                         list(self.state.hidden_device_keys),
+                                         list(self.state.dropped_manifest_keys))
+                if self.state.dropped_manifest_keys:
+                    self._warn_cap(
+                        "hello.params.dropped:" + ",".join(self.state.dropped_manifest_keys),
+                        "declared in demo.json but not advertised by the device "
+                        "(add Params::declare(\"<key>\") to the demo or remove it from "
+                        "live.params): " + ", ".join(self.state.dropped_manifest_keys))
+                if self.state.hidden_device_keys:
+                    self._warn_cap(
+                        "hello.params.hidden:" + ",".join(self.state.hidden_device_keys),
+                        "device advertises controls not declared in demo.json live.params "
+                        "(hidden; add them to live.params to expose them): "
+                        + ", ".join(self.state.hidden_device_keys))
+                if not self.state.device_declared and self.state.manifest_authoritative:
+                    self._warn_cap(
+                        "hello.params.legacy",
+                        "device does not declare parameters (binary predates "
+                        "Params::declare): the UI follows demo.json live.params, and a key "
+                        "the demo does not implement can still be ACKed as success; "
+                        "re-deploy the demo with the current transport to make undeclared "
+                        "keys fail loudly")
                 self.recorder.set_device({
                     "host": self.config.device_host or "",
                     "addr": self.state.device_addr,
@@ -1300,19 +1419,32 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     demo_dir = Path(args.demo_dir).resolve() if args.demo_dir else None
     demo_name = demo_dir.name if demo_dir else "live"
-    schema, defaults, implemented = load_param_schema(demo_dir)
-    if not schema:
-        schema = {
-            "confidence": {"type": "number", "min": 0.05, "max": 0.95, "step": 0.05, "default": 0.60},
-        }
+    manifest_schema, defaults, implemented = load_param_schema(demo_dir)
+    manifest_authoritative = bool(manifest_schema)
+    if not manifest_authoritative:
+        manifest_schema = {}
+        schema = dict(FALLBACK_SEED)
         defaults = {"confidence": defaults.get("confidence", 0.60)}
+    else:
+        schema = manifest_schema
     session_dir = args.session_dir or (demo_dir / "eval" / "live" / _utc_stamp()
                                        if demo_dir else Path.cwd() / "live-session" / _utc_stamp())
     args.session_dir = session_dir
 
     state = LiveState(demo_name=demo_name, params=dict(defaults), param_schema=schema,
+                      manifest_schema=dict(manifest_schema),
+                      manifest_authoritative=manifest_authoritative,
                       session_dir=session_dir.as_posix(), implemented=implemented,
                       perf=load_live_perf(demo_dir))
+    if manifest_authoritative:
+        state.add_log({"level": "info", "at": now_iso(),
+                       "msg": f"UI controls come from demo.json live.params "
+                              f"({len(schema)} declared)"})
+    else:
+        state.add_log({"level": "info", "at": now_iso(),
+                       "msg": "demo.json declares no live.params; the UI mirrors the "
+                              "device declaration (a legacy device mirrors its full "
+                              "control set)"})
     events = EventHub()
     video = VideoHub()
     recorder = SessionRecorder(session_dir, demo_name=demo_name, record_video=args.record_video)
