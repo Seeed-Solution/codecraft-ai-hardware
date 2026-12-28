@@ -39,6 +39,12 @@ external paths. Add `--brief <file.json>` for a confirmed brief and `--variant`
 when required. Keep project intent in project.yaml and generated rules in their
 marked region; preserve custom rules outside it.
 
+`codecraft new` exports only the BSP files needed by the chosen single example.
+When combining additional peripherals on the same board (for example audio +
+knob), copy the required `.c`/`.h` files from that board's `bsp/` directory,
+update `bsp.cmake` to register them, and run `codecraft lock-project .` before
+building.
+
 After reviewing intended application/environment changes, explicitly update the
 project lock as appropriate and use `build-project <application-path>` for a build.
 Preserve immutable import provenance. Reuse current task authorization rather

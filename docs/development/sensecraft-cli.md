@@ -39,6 +39,7 @@ Read that entry before a SenseCraft task, then its product-specific reference. A
 | Cloud-device deployment | `cloud` |
 | reCamera platform/deploy-page assistance | `recamera` |
 | Account setup for an authorized platform task | `auth` |
+| SenseCraft AI online training / dataset capture | **Not this CLI.** Use [`skills/sensecraft-ai-training`](../../skills/sensecraft-ai-training/SKILL.md) (train-api + Device Flow JWT). Access Key `/openapi` does not authorize training. |
 
 Use the selected version's `--help` and the official Skill for arguments, authentication and result handling. Keep credentials in the external tool's supported configuration location, outside source, project profiles and locks. Native board builds, source facts, toolchain selection and physical acceptance remain governed by the hardware repository. Platform upload advice is not proof of hardware compatibility, a successful build or a physical flash.
 

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="deployTitle">Deploy · SenseCraft</title>
+  <link rel="stylesheet" href="collect.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="deploy.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap row">
+    <div class="brand"><img src="logo.svg" alt="SenseCraft"><span>AI</span></div>
+    <!-- MingCute lock-line -->
+    <span class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 15.727V17l-.034.259c-.226.842-1.396.996-1.832.241c-.101-.175-.121-.302-.134-.5v-1.273c-.895-.569-1.287-1.617-.802-2.609A2.02 2.02 0 0 1 12 11.993a2.02 2.02 0 0 1 1.802 1.125c.485.992.093 2.04-.802 2.609M6 8c.026-.614.085-1.194.269-1.784c.911-2.932 3.932-4.71 6.939-4.095a6 6 0 0 1 3.035 1.636C17.432 4.945 17.930 6.347 18 8c.196 0 1.087-.04 1.458.046c.9.21 1.49.995 1.542 1.897v10.114c-.063 1.1-.843 1.88-1.943 1.943H4.943c-.445-.026-.846-.153-1.198-.435c-.47-.377-.711-.915-.745-1.508V9.943c.052-.902.642-1.687 1.542-1.897C4.913 7.960 5.804 8 6 8m-.994 2.006v9.988h13.988v-9.988ZM8.001 8h7.998c-.018-.361-.009-.454-.082-.807a4 4 0 0 0-1.089-2.021c-1.882-1.881-5.076-1.414-6.345.922c-.326.601-.448 1.230-.482 1.906"/></svg><span data-i18n="localOnly">Local only</span></span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="row heading">
+    <h1 data-i18n="deployHeading">Deploy to reCamera Pro</h1>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <section class="panel plan deploy">
+    <h2 id="model"></h2>
+    <p id="details" class="meta"></p>
+    <p data-i18n="deployHint">Click the button. A reCamera Pro tab opens; sign in there if asked and keep both tabs open until it finishes.</p>
+    <div class="row controls">
+      <button id="deploy" class="primary" data-i18n="deployButton" disabled>Deploy</button>
+      <span id="status" role="status"></span>
+    </div>
+    <a id="testLink" class="button primary" target="_blank" rel="noopener" data-i18n="openDeviceTest" hidden>Open the device test page</a>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# Watcher PTT ASR: run_session() runs HTTPS/TLS and WebSocket in the main
+# task, whose default 3584-byte stack overflows.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# The application is about 1.1 MB and exceeds the default 1 MB factory
+# partition.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

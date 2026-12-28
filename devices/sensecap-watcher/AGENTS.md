@@ -38,6 +38,13 @@ unknown; revision-specific orientation and imagery have not been verified.
 - LCD, touch, knob, IO expander, audio, battery and SD card pins live in the
   vendor BSP: `SenseCAP-Watcher-Firmware/components/sensecap-watcher/include/sensecap-watcher.h`
   and are transcribed with sources into `bsp/include/bsp_pins.h`.
+- Audio mic slot quirk: the ES7243/ES7243E ADC outputs on the right I2S slot
+  (`I2S_STD_SLOT_RIGHT`). `esp_codec_dev_open()` overrides `channel_mask` to
+  the left slot when `channel == 1`, so RX must be reconfigured back to
+  `I2S_STD_SLOT_RIGHT` after opening the mic (handled inside `bsp_audio_init()`).
+- Bottom USB-C serial ports: connecting the board enumerates two USB CDC ports
+  (e.g. two `/dev/cu.usbmodem*` on macOS). Identify the ESP32-S3 port with
+  `esptool --chip esp32s3 --port <port> flash-id` (32 MB flash).
 - Power measurements require the actual board revision, supply and workload;
   no current source-bound power characterization is recorded.
 
@@ -91,7 +98,9 @@ Pin facts with sources: [bsp_pins.h][bsp-pins].
 - `audio_tone` — 1 kHz sine on the ES8311 DAC + PA (I2S0), then a volume
   sweep; replays every 5 s.
 - `mic_level` — RMS level meter from the ES7243/ES7243E mic ADC (variant
-  auto-detected on I2C0), with a dBFS bar graph.
+  auto-detected on I2C0), with a dBFS bar graph. For speech recognition, start
+  from the push-to-talk firmware in the `codecraft-capabilities-asr` Skill
+  (`references/sensecap-watcher.md`), which is built on this example.
 - `sdcard_test` — mounts the microSD slot (SDSPI, second device on the
   shared SPI2 bus next to the camera; CS=GPIO46, detect on expander pin 4,
   rail on pin 8), writes and reads back a file, unmounts.

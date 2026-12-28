@@ -20,12 +20,16 @@
 #include "esp_check.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "bsp_audio";
 
-#define BSP_I2C_ADDR_ES8311  0x30 /* speaker DAC */
-#define BSP_I2C_ADDR_ES7243  0x13 /* mic ADC */
-#define BSP_I2C_ADDR_ES7243E 0x14 /* mic ADC, E variant */
+/* esp_codec_dev expects 8-bit I2C addresses (shifts right by 1 for i2c_master),
+ * while i2c_master_probe() expects 7-bit addresses. */
+#define BSP_I2C_ADDR_ES8311       0x30 /* 8-bit (7-bit 0x18), speaker DAC */
+#define BSP_I2C_ADDR_ES7243_7BIT  0x13 /* 7-bit, mic ADC (8-bit 0x26) */
+#define BSP_I2C_ADDR_ES7243E_7BIT 0x14 /* 7-bit, mic ADC E variant (8-bit 0x28) */
 
 static i2s_chan_handle_t s_tx_chan;
 static i2s_chan_handle_t s_rx_chan;
@@ -179,28 +183,32 @@ static esp_err_t audio_speaker_init(i2c_master_bus_handle_t bus)
 
 static esp_err_t audio_mic_init(i2c_master_bus_handle_t bus)
 {
-    /* Two board revisions exist: ES7243 @0x13 or ES7243E @0x14 (vendor BSP
-     * probes in this order). */
-    if (i2c_master_probe(bus, BSP_I2C_ADDR_ES7243, 100) == ESP_OK) {
+    /* Two board revisions exist: ES7243 @0x13 or ES7243E @0x14 (7-bit;
+     * vendor BSP probes in this order). Pass 8-bit address to esp_codec_dev. */
+    if (i2c_master_probe(bus, BSP_I2C_ADDR_ES7243_7BIT, 100) == ESP_OK) {
         audio_codec_i2c_cfg_t i2c_cfg = {
-            .addr = BSP_I2C_ADDR_ES7243,
+            .addr = BSP_I2C_ADDR_ES7243_7BIT << 1,
             .bus_handle = bus,
         };
         s_mic_ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
         ESP_RETURN_ON_FALSE(s_mic_ctrl != NULL, ESP_FAIL, TAG, "es7243 ctrl if");
         es7243_codec_cfg_t cfg = { .ctrl_if = s_mic_ctrl };
         s_mic_codec = es7243_codec_new(&cfg);
-        ESP_LOGI(TAG, "mic ADC: ES7243 @0x%02x", BSP_I2C_ADDR_ES7243);
-    } else {
+        ESP_LOGI(TAG, "mic ADC: ES7243 @0x%02x", BSP_I2C_ADDR_ES7243_7BIT);
+    } else if (i2c_master_probe(bus, BSP_I2C_ADDR_ES7243E_7BIT, 100) == ESP_OK) {
         audio_codec_i2c_cfg_t i2c_cfg = {
-            .addr = BSP_I2C_ADDR_ES7243E,
+            .addr = BSP_I2C_ADDR_ES7243E_7BIT << 1,
             .bus_handle = bus,
         };
         s_mic_ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
         ESP_RETURN_ON_FALSE(s_mic_ctrl != NULL, ESP_FAIL, TAG, "es7243e ctrl if");
         es7243e_codec_cfg_t cfg = { .ctrl_if = s_mic_ctrl };
         s_mic_codec = es7243e_codec_new(&cfg);
-        ESP_LOGI(TAG, "mic ADC: ES7243E @0x%02x", BSP_I2C_ADDR_ES7243E);
+        ESP_LOGI(TAG, "mic ADC: ES7243E @0x%02x", BSP_I2C_ADDR_ES7243E_7BIT);
+    } else {
+        ESP_LOGE(TAG, "mic ADC not found at 0x%02x or 0x%02x",
+                 BSP_I2C_ADDR_ES7243_7BIT, BSP_I2C_ADDR_ES7243E_7BIT);
+        return ESP_ERR_NOT_FOUND;
     }
     ESP_RETURN_ON_FALSE(s_mic_codec != NULL, ESP_FAIL, TAG, "mic codec");
 
@@ -231,6 +239,8 @@ esp_err_t bsp_audio_init(void)
                         TAG, "codec rail dir");
     ESP_RETURN_ON_ERROR(bsp_io_expander_set_level(BSP_EXP_PIN_PWR_CODEC_PA, 1),
                         TAG, "codec rail on");
+    /* Wait for codec and PA rails to stabilize before I2C probing. */
+    vTaskDelay(pdMS_TO_TICKS(50));
 
     i2c_master_bus_handle_t bus = NULL;
     ESP_RETURN_ON_ERROR(bsp_i2c0_get_bus(&bus), TAG, "i2c0 bus");
@@ -239,15 +249,35 @@ esp_err_t bsp_audio_init(void)
     ESP_GOTO_ON_ERROR(audio_speaker_init(bus), fail, TAG, "speaker");
     ESP_GOTO_ON_ERROR(audio_mic_init(bus), fail, TAG, "mic");
 
-    esp_codec_dev_sample_info_t fs = {
+    esp_codec_dev_sample_info_t spk_fs = {
         .bits_per_sample = BSP_AUDIO_SAMPLE_BITS,
         .channel = BSP_AUDIO_CHANNELS,
         .sample_rate = BSP_AUDIO_SAMPLE_RATE,
     };
-    ESP_GOTO_ON_FALSE(esp_codec_dev_open(s_speaker, &fs) == ESP_CODEC_DEV_OK,
+    /* channel == 1 makes esp_codec_dev_open() force the left slot. The
+     * reconfigure below puts RX back on the right slot the mic actually uses. */
+    esp_codec_dev_sample_info_t mic_fs = {
+        .bits_per_sample = BSP_AUDIO_SAMPLE_BITS,
+        .channel = BSP_AUDIO_CHANNELS,
+        .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
+        .sample_rate = BSP_AUDIO_SAMPLE_RATE,
+    };
+    ESP_GOTO_ON_FALSE(esp_codec_dev_open(s_speaker, &spk_fs) == ESP_CODEC_DEV_OK,
                       ESP_FAIL, fail, TAG, "open speaker");
-    ESP_GOTO_ON_FALSE(esp_codec_dev_open(s_mic, &fs) == ESP_CODEC_DEV_OK,
+    ESP_GOTO_ON_FALSE(esp_codec_dev_open(s_mic, &mic_fs) == ESP_CODEC_DEV_OK,
                       ESP_FAIL, fail, TAG, "open mic");
+
+    /* esp_codec_dev_open() overrides channel_mask to the left slot when
+     * channel == 1. Reconfigure RX back to I2S_STD_SLOT_RIGHT where the
+     * Watcher mic outputs data; otherwise captured PCM is silent. */
+    i2s_std_slot_config_t rx_slot = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+        I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    rx_slot.slot_mask = I2S_STD_SLOT_RIGHT;
+    ESP_GOTO_ON_ERROR(i2s_channel_disable(s_rx_chan), fail, TAG, "rx disable");
+    ESP_GOTO_ON_ERROR(i2s_channel_reconfig_std_slot(s_rx_chan, &rx_slot),
+                      fail, TAG, "rx slot right");
+    ESP_GOTO_ON_ERROR(i2s_channel_enable(s_rx_chan), fail, TAG, "rx re-enable");
+
     ESP_GOTO_ON_FALSE(esp_codec_dev_set_in_gain(s_mic, BSP_AUDIO_MIC_GAIN_DB) ==
                             ESP_CODEC_DEV_OK,
                       ESP_FAIL, fail, TAG, "mic gain");
