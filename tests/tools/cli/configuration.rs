@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use codecraft::platform::esp_idf::config_schema::{
-    advisories, from_image, validate, verify_metadata,
+    advisories, assert_official_firmware_contract, detect_official_capabilities, from_image,
+    validate, verify_metadata,
 };
 use serde_json::{json, Value};
 
@@ -139,4 +140,35 @@ fn required_fields_defaults_and_hub_filled_keys_get_no_hint() {
     assert!(advisories(&fields).is_empty());
     assert!(advisories(&json!([])).is_empty());
     assert!(advisories(&json!(null)).is_empty());
+}
+
+#[test]
+fn official_device_api_firmware_requires_four_hub_keys() {
+    // 缺陷 APPLICA-93：官方 LLM 固件只声明了 EUI/DeviceKey，Hub 就会让用户手填官方参数。
+    let official = b"xx/deviceapi/ai-services/v1/chat/completionsyy";
+    assert_eq!(detect_official_capabilities(official), vec!["LLM"]);
+    let incomplete = json!([
+        {"key":"device_eui","name":"Device EUI","type":"string"},
+        {"key":"device_key","name":"Device key","type":"string","secret":true}
+    ]);
+    let err = assert_official_firmware_contract(official, &incomplete).unwrap_err();
+    let message = format!("{err:#}");
+    assert!(message.contains("api_origin"), "{message}");
+    assert!(message.contains("org_id"), "{message}");
+
+    let complete = json!([
+        {"key":"api_origin","name":"API origin","type":"string"},
+        {"key":"device_eui","name":"Device EUI","type":"string"},
+        {"key":"device_key","name":"Device key","type":"string","secret":true},
+        {"key":"org_id","name":"Org ID","type":"string"}
+    ]);
+    assert_official_firmware_contract(official, &complete).unwrap();
+}
+
+#[test]
+fn private_chat_completions_firmware_is_not_treated_as_official() {
+    // 私有兼容接口也可能出现 chat/completions，不能因此强制官方 4 键。
+    let private = b"https://api.example.com/v1/chat/completions";
+    assert!(detect_official_capabilities(private).is_empty());
+    assert_official_firmware_contract(private, &json!([])).unwrap();
 }

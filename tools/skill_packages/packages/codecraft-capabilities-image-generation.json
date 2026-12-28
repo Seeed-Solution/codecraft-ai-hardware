@@ -2,7 +2,7 @@
   "api_version": "v1",
   "contract_version": "3.0.0",
   "files": {
-    "SKILL.md": "ea6b924e1f1f9d9cc9a6dc0d7223dafe55845067dc8ac4c649e5461d33a2b167",
+    "SKILL.md": "d0539264e3f6ce8a2446e48ef5c27f853232747419fe00904afef0f00450da2f",
     "agents/openai.yaml": "ce14e6396c7bce1dd19649e8a500a251bc45fdbf86155ee92749c64f0f3c699c",
     "assets/device_auth.h": "a87327e80c1cc5d8b921a3500c944b0b0bcdd43f303693ec13d2768584cfb44d",
     "contract.json": "865fd77a873927690428f11ad91d6713ee816af6f93bb89db679f134d60e6946",
@@ -29,5 +29,5 @@
     "repository": "codecraft-gadgets-cloud",
     "snapshot_date": "2026-11-17"
   },
-  "version": "4.0.3"
+  "version": "4.0.4"
 }

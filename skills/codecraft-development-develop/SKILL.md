@@ -46,8 +46,10 @@ than asking again for each ordinary edit. A build does not authorize flashing,
 full-chip erase, a cloud call or publication.
 
 For inference features, read only the selected independent capability Skill and
-contract.json; use explicit `--skills` selections. For SenseCraft platform or Hub
-operations, follow the [external platform route](../../docs/development/application-workflow.md#external-platform-operations).
+contract.json; use explicit `--skills` selections. When that capability is packed
+into a CodeCraft Hub firmware image, keep `api_origin`, `device_eui`, `device_key`
+and `org_id` in `app-config.json` as optional Hub-filled keys. For SenseCraft
+platform or Hub operations, follow the [external platform route](../../docs/development/application-workflow.md#external-platform-operations).
 Keep application logic separate from native BSPs and preserve the selected
 [composition](../../docs/development/application-workflow.md#native-composition)
 and [hardware variant](../../docs/development/application-workflow.md#hardware-variants-and-evidence).
