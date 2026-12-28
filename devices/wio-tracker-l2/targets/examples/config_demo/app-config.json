@@ -6,7 +6,7 @@
       "key": "wifi_ssid",
       "name": "Wi-Fi SSID",
       "type": "string",
-      "required": true,
+      "required": false,
       "max_bytes": 32
     },
     {

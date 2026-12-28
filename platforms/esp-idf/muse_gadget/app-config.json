@@ -1,0 +1,14 @@
+{
+  "app_id": "muse-gadget",
+  "schema_version": 1,
+  "precheck_fields": [
+    {
+      "key": "sdk_token",
+      "name": "Muse Gadget SDK token",
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "max_bytes": 64
+    }
+  ]
+}

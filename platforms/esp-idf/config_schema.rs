@@ -124,6 +124,104 @@ pub fn validate(schema: &J) -> Result<()> {
     Ok(())
 }
 
+/// 有意保持可选的 key：Wi-Fi 可能稍后配网或是开放网络；官方 Device API 的四个 key
+/// 由 Hub 在烧录后自动写入，不需要安装者手填。
+const OPTIONAL_KEYS: &[&str] = &[
+    "wifi_ssid",
+    "wifi_password",
+    "api_origin",
+    "device_eui",
+    "device_key",
+    "org_id",
+];
+
+/// 给应用作者的提示：声明合法，但烧出来的固件很可能不能用。
+///
+/// 背景（缺陷 APPLICA-23）：Hub 烧录弹窗允许安装者把“非必填”字段留空。应用缺了它就
+/// 工作不了的参数（第三方 API key、私有服务地址、城市名等）一旦被写成可选，就会出现
+/// “烧录成功、运行时才失败”。工具无法判断应用逻辑，所以只按可观察的条件提示：
+/// 字段既不是必填、又没有可用的 `default`、也不在上面的白名单里。
+/// 这里不区分是否为密钥：测试要求“不填就用不了的参数都必须必填”，不能只管某一类字段。
+/// 显式写了 `"required": false` 的字段同样提示，因为 AI 容易把所有字段都写成可选。
+///
+/// 只返回提示、绝不拒绝声明：确实有些可选功能参数可以留空，需要作者自己确认。
+/// 返回值：每个可疑字段一条消息，按声明顺序排列。
+/// 官方 Device API 完整路径。只用完整路径，避免把私有 OpenAI 兼容接口误判成官方服务。
+const OFFICIAL_DEVICE_API_PATHS: &[(&str, &str)] = &[
+    ("/deviceapi/ai-services/v1/chat/completions", "LLM"),
+    ("/deviceapi/ai-services/v1/audio/transcriptions", "ASR"),
+    ("/deviceapi/ai-services/v1/audio/speech", "TTS"),
+    ("/deviceapi/ai-services/v1/images/generations", "Image generation"),
+];
+
+/// 官方 Hub 写参必须声明的 4 个 key。缺任何一个，烧录后都写不齐官方凭证。
+const OFFICIAL_CREDENTIAL_KEYS: &[&str] = &["api_origin", "device_eui", "device_key", "org_id"];
+
+/// 从固件字节里找出官方 Device API 能力。找不到时返回空，表示这不是官方服务固件。
+pub fn detect_official_capabilities(firmware: &[u8]) -> Vec<&'static str> {
+    let blob = String::from_utf8_lossy(firmware);
+    let mut out = Vec::new();
+    for (path, id) in OFFICIAL_DEVICE_API_PATHS {
+        if blob.contains(path) && !out.contains(id) {
+            out.push(*id);
+        }
+    }
+    out
+}
+
+/// 官方固件必须在 precheck_fields 里声明 4 个官方 key。
+///
+/// 背景（缺陷 APPLICA-93）：AI 按设备运行时只配了 EUI/DeviceKey，漏了 api_origin/org_id。
+/// Hub 因此不认官方应用，弹窗让用户手填官方参数，而用户无处查找这些值。
+/// 这里在 merge 阶段直接拒绝，避免再生成一份缺键发布包。
+pub fn assert_official_firmware_contract(firmware: &[u8], precheck_fields: &J) -> Result<()> {
+    let caps = detect_official_capabilities(firmware);
+    if caps.is_empty() {
+        return Ok(());
+    }
+    let mut seen = BTreeSet::new();
+    if let Some(fields) = precheck_fields.as_array() {
+        for field in fields {
+            if let Some(key) = field.get("key").and_then(J::as_str) {
+                seen.insert(key);
+            }
+        }
+    }
+    let missing: Vec<&str> = OFFICIAL_CREDENTIAL_KEYS
+        .iter()
+        .copied()
+        .filter(|key| !seen.contains(key))
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "Official Device API firmware ({}) is missing precheck_fields: {}. \
+         Declare api_origin, device_eui, device_key and org_id as optional Hub-filled keys.",
+        caps.join(", "),
+        missing.join(", ")
+    );
+    Ok(())
+}
+
+pub fn advisories(precheck_fields: &J) -> Vec<String> {
+    let Some(fields) = precheck_fields.as_array() else {
+        return vec![];
+    };
+    fields
+        .iter()
+        // 必填字段安装者必须填写；有 default 的字段留空也有可用值，二者都不会烧出“缺参数”的固件。
+        .filter(|f| f["required"] != true && f.get("default").is_none())
+        .filter_map(|f| f["key"].as_str())
+        .filter(|key| !OPTIONAL_KEYS.contains(key))
+        .map(|key| {
+            format!(
+                "Field `{key}` is not required and has no default, so the firmware can be flashed with it empty. \
+                 Set `\"required\": true` in app-config.json if the application cannot work without it; \
+                 keep it optional only when running without a value is acceptable."
+            )
+        })
+        .collect()
+}
+
 pub fn from_image(bytes: &[u8]) -> Result<Option<J>> {
     let mut markers = bytes
         .windows(MARKER.len())

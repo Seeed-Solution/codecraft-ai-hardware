@@ -22,7 +22,13 @@ as applicable. Their contribution and evidence requirements remain mandatory.
 For new or changed ESP-IDF examples, declare the application fields once in
 app-config.json, include codecraft_config in the native composition and source
 graph, and start its service in app_main. Zero-field applications declare an
-empty list. For a new board, bind a sourced bidirectional console interface,
+empty list. Mark `required: true` on every field the application cannot work
+without, not only credentials: an API key for its own third-party or private
+service (such as DeepSeek), a service address, a name or an integer parameter. Only
+Wi-Fi, the official Device API keys, settings with a usable `default` and fields
+the application really runs without stay optional. Firmware that calls an official
+Device API path must declare `api_origin`, `device_eui`, `device_key` and `org_id`;
+`firmware merge` rejects a release that omits any of those four keys. For a new board, bind a sourced bidirectional console interface,
 set the programming rate in the Target firmware profile, then verify both
 directions on the intended connector. Follow the
 [application configuration contract](../../docs/development/esp-application-configuration.md)

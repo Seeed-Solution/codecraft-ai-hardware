@@ -83,10 +83,11 @@ static esp_err_t open_console(void)
     return ESP_OK;
 }
 
-static void dispatch(char *line)
+// 不是 JSON 请求时返回 false，共享串口的宿主可以再按自己的命令处理这一行。
+static bool dispatch(const char *line)
 {
     cJSON *request = cc_config_parse(line);
-    if (!request) return;
+    if (!request) return false;
     xSemaphoreTake(mutex, portMAX_DELAY);
     cJSON *reply = cc_config_request(&state, request);
     xSemaphoreGive(mutex);
@@ -100,6 +101,7 @@ static void dispatch(char *line)
         cJSON_free(out);
     }
     cJSON_Delete(reply);
+    return true;
 }
 
 static void serve(void *buffer)
@@ -129,7 +131,10 @@ static void serve(void *buffer)
     }
 }
 
-esp_err_t codecraft_config_start(void)
+// 加载声明与已存的值。own_console 为 true 时组件自己装驱动并读串口；
+// 为 false（共享串口）时由宿主读行再交给 codecraft_config_handle_line()。
+// 必须只有一个任务读同一个串口：两个任务同时读会把一行字节拆给两边，双方都收不全。
+static esp_err_t start(bool own_console)
 {
     if (mutex) return ESP_ERR_INVALID_STATE;
     esp_err_t err = ESP_ERR_INVALID_ARG;
@@ -150,6 +155,11 @@ esp_err_t codecraft_config_start(void)
     namespace_for(state.app_id, name);
     state.storage_unavailable = nvs_flash_init() != ESP_OK ||
         nvs_open(name, NVS_READWRITE, &store) != ESP_OK || !restore();
+    if (!own_console) {
+        mutex = xSemaphoreCreateMutex();
+        if (!mutex) { err = ESP_ERR_NO_MEM; goto fail; }
+        return ESP_OK;
+    }
     err = open_console();
     if (err != ESP_OK) goto fail;
     mutex = xSemaphoreCreateMutex();
@@ -168,6 +178,16 @@ fail:
     declaration = NULL;
     memset(&state, 0, sizeof(state));
     return err;
+}
+
+esp_err_t codecraft_config_start(void) { return start(true); }
+
+esp_err_t codecraft_config_start_shared(void) { return start(false); }
+
+bool codecraft_config_handle_line(const char *line)
+{
+    if (!mutex || !line) return false;
+    return dispatch(line);
 }
 
 esp_err_t codecraft_config_get_integer(const char *key, int64_t *out)

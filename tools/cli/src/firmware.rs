@@ -272,8 +272,16 @@ pub fn merge(plan: &Path, out: &Path) -> Result<J> {
         );
         write(&out.join("manifest.json"), &manifest)?;
         adapter.image_verify(&out, &manifest)?;
+        // 官方服务固件缺 4 键时直接失败，避免 AI 再产出 APPLICA-93 那种无法自动写参的发布包。
+        let firmware_bytes = fs::read(out.join("firmware.bin"))?;
+        platform::esp_idf::config_schema::assert_official_firmware_contract(
+            &firmware_bytes,
+            &manifest["precheck_fields"],
+        )?;
+        // Advisory only and kept outside the signed manifest: it never changes the release bytes.
+        let warnings = platform::esp_idf::config_schema::advisories(&manifest["precheck_fields"]);
         Ok(
-            json!({"status":"passed","path":out,"manifest":manifest,"device_verification":"not_run"}),
+            json!({"status":"passed","path":out,"manifest":manifest,"device_verification":"not_run","warnings":warnings}),
         )
     })();
     if result.is_err() {
