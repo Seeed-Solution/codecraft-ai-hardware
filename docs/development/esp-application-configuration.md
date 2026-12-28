@@ -58,17 +58,18 @@ on every field to make the dialog easier to pass. `firmware merge` reports a
 not in the optional list above; the warning never blocks the release, so review
 each one and either mark the field required or keep it optional on purpose.
 
-Official CodeCraft Hub applications that call the Device API still need the
-runtime keys `api_origin`, `device_eui`, `device_key` and `org_id`. Those keys
-may stay in `precheck_fields` so Hub can write them after flashing. Do not mark
-them required for a web user, and do not tell the installer to type them into
-the Hub dialog. `sensecraft_capabilities` belongs only on the Hub
-`flash-firmware` block (`LLM`, `ASR`, `TTS`, `Image generation`); this
-`app-config.json` must not contain that field. Private services must not emit
-those official capability values. After import, `sensecraft-cli firmware
-import-release` adds the Hub capability list when the four official keys are
-present. Confirm the installed CLI lists `import-release` before generating the
-Hub application.
+Official CodeCraft Hub applications that call the Device API must declare the
+runtime keys `api_origin`, `device_eui`, `device_key` and `org_id` in
+`precheck_fields` so Hub can write them after flashing. Do not mark them
+required for a web user, and do not tell the installer to type them into the
+Hub dialog. `firmware merge` rejects a release whose image contains an official
+Device API path and is missing any of those four keys. `sensecraft_capabilities`
+belongs only on the Hub `flash-firmware` block (`LLM`, `ASR`, `TTS`,
+`Image generation`); this `app-config.json` must not contain that field.
+Private services must not emit those official capability values. After import,
+`sensecraft-cli firmware import-release` adds the Hub capability list when the
+four official keys are present, and rejects the same missing-key case. Confirm
+the installed CLI lists `import-release` before generating the Hub application.
 
 The build embeds the declaration and serial settings into the application
 image. Firmware planning compares the embedded declaration with the source.

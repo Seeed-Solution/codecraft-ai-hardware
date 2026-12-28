@@ -2,7 +2,7 @@
 name: codecraft-capabilities-image-generation
 description: Generate one image with configurable dimensions through CodeCraft Gadgets Cloud and optionally archive it as a stable device-authenticated link. Use for CodeCraft MCU/Linux image-generation integration, device backgrounds, and display images; not for image editing or batch generation.
 metadata:
-  version: "4.0.3"
+  version: "4.0.4"
   api-version: "v1"
 ---
 
@@ -13,6 +13,10 @@ metadata:
 Use this skill to integrate the public API into MCU firmware or Linux applications, or to run an authorized diagnostic call. The device runtime needs its own EUI/DeviceKey, the Device API origin, and an HTTPS client. Python, Node.js, SenseCraft CLI, and host helper dependencies are not device runtime requirements.
 
 Write the device application immediately. Read the origin, EUI and DeviceKey from private device configuration. Do not wait for the user to paste them, and do not put them in Git or in the chat.
+
+## CodeCraft Hub firmware
+
+When this capability is packed into a CodeCraft Hub firmware image, `app-config.json` must declare `api_origin`, `device_eui`, `device_key` and `org_id` in `precheck_fields`. Keep those four keys optional for the Hub web user. Hub writes them from the signed-in account and the selected Dev Kit. Do not ask the installer to type them, and do not omit `api_origin` or `org_id` just because the Device API call itself uses origin, EUI and DeviceKey. Do not put `sensecraft_capabilities` in `app-config.json`. Generate the Hub flash block with `sensecraft-cli firmware import-release`. `firmware merge` rejects a release whose image contains `/deviceapi/ai-services/v1/images/generations` and is missing any of the four keys.
 
 - Missing origin, EUI or DeviceKey: follow [device onboarding](references/onboarding.md) and fetch them on the workstation. Do not ask the user for an EUI or DeviceKey. Account login and `auth add` do not return a DeviceKey. An account Access Key is not a DeviceKey.
 - Production Device API origin is `https://api-gateway.seeed.cc`. The test origin is `https://test-api-gateway.seeed.cc`, and only when the user selected the test environment. An existing `CODECRAFT_API_ORIGIN` wins. Export it before any helper call. Helpers do not choose a host.

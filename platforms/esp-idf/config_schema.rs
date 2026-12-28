@@ -146,6 +146,62 @@ const OPTIONAL_KEYS: &[&str] = &[
 ///
 /// 只返回提示、绝不拒绝声明：确实有些可选功能参数可以留空，需要作者自己确认。
 /// 返回值：每个可疑字段一条消息，按声明顺序排列。
+/// 官方 Device API 完整路径。只用完整路径，避免把私有 OpenAI 兼容接口误判成官方服务。
+const OFFICIAL_DEVICE_API_PATHS: &[(&str, &str)] = &[
+    ("/deviceapi/ai-services/v1/chat/completions", "LLM"),
+    ("/deviceapi/ai-services/v1/audio/transcriptions", "ASR"),
+    ("/deviceapi/ai-services/v1/audio/speech", "TTS"),
+    ("/deviceapi/ai-services/v1/images/generations", "Image generation"),
+];
+
+/// 官方 Hub 写参必须声明的 4 个 key。缺任何一个，烧录后都写不齐官方凭证。
+const OFFICIAL_CREDENTIAL_KEYS: &[&str] = &["api_origin", "device_eui", "device_key", "org_id"];
+
+/// 从固件字节里找出官方 Device API 能力。找不到时返回空，表示这不是官方服务固件。
+pub fn detect_official_capabilities(firmware: &[u8]) -> Vec<&'static str> {
+    let blob = String::from_utf8_lossy(firmware);
+    let mut out = Vec::new();
+    for (path, id) in OFFICIAL_DEVICE_API_PATHS {
+        if blob.contains(path) && !out.contains(id) {
+            out.push(*id);
+        }
+    }
+    out
+}
+
+/// 官方固件必须在 precheck_fields 里声明 4 个官方 key。
+///
+/// 背景（缺陷 APPLICA-93）：AI 按设备运行时只配了 EUI/DeviceKey，漏了 api_origin/org_id。
+/// Hub 因此不认官方应用，弹窗让用户手填官方参数，而用户无处查找这些值。
+/// 这里在 merge 阶段直接拒绝，避免再生成一份缺键发布包。
+pub fn assert_official_firmware_contract(firmware: &[u8], precheck_fields: &J) -> Result<()> {
+    let caps = detect_official_capabilities(firmware);
+    if caps.is_empty() {
+        return Ok(());
+    }
+    let mut seen = BTreeSet::new();
+    if let Some(fields) = precheck_fields.as_array() {
+        for field in fields {
+            if let Some(key) = field.get("key").and_then(J::as_str) {
+                seen.insert(key);
+            }
+        }
+    }
+    let missing: Vec<&str> = OFFICIAL_CREDENTIAL_KEYS
+        .iter()
+        .copied()
+        .filter(|key| !seen.contains(key))
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "Official Device API firmware ({}) is missing precheck_fields: {}. \
+         Declare api_origin, device_eui, device_key and org_id as optional Hub-filled keys.",
+        caps.join(", "),
+        missing.join(", ")
+    );
+    Ok(())
+}
+
 pub fn advisories(precheck_fields: &J) -> Vec<String> {
     let Some(fields) = precheck_fields.as_array() else {
         return vec![];

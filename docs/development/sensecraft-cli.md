@@ -56,15 +56,17 @@ Existing configurations do not require another account login or device creation.
 The CLI supplies development-device credentials; local import is independent of
 CodeCraft API availability.
 
-When an official Hub application is generated, keep `api_origin`, `device_eui`,
+When an official Hub application is generated, declare `api_origin`, `device_eui`,
 `device_key` and `org_id` in the firmware `precheck_fields` for the post-flash
 write, but do not mark those keys required for the Hub web user. Hub fills them
 from the signed-in account and the selected Dev Kit. Also set Hub
 `sensecraft_capabilities` to the matching official values. Do not put
 `sensecraft_capabilities` into hardware `app-config.json`. Use
 `sensecraft-cli firmware import-release` so the official capability
-list and optional wifi fields are written on the Hub flash block. Before that
-step, confirm `sensecraft-cli firmware --help` lists `import-release`.
+list and optional wifi fields are written on the Hub flash block. Import
+rejects a release whose firmware contains an official Device API path and is
+missing any of the four keys. Before that step, confirm
+`sensecraft-cli firmware --help` lists `import-release`.
 
 For an application that calls its own third-party or private service (for
 example a DeepSeek API key), every value the user must supply (the credential,
